@@ -13,6 +13,13 @@ def main():
     cache = Path(__file__).resolve().parents[1] / ".local"
     data = Path(os.environ["TD_VIDEO"]).read_bytes()
     profile = Path(tempfile.mkdtemp(prefix="smoke-", dir=cache))
+    status = profile / "chrome-login-status.json"
+    status.write_text(json.dumps({
+        "version": 1,
+        "checkedAtUtc": "2021-01-02T03:04:05Z",
+        "youtube": "unknown",
+        "xiaohongshu": "signed_in",
+    }), encoding="utf-8")
     # Small enough to be ignored by WebResourceResponseReceived, so seeing
     # this image verifies that the DOM scanner handled an extensionless URL.
     poster = b'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><circle cx="120" cy="120" r="100"/></svg>'
@@ -42,7 +49,7 @@ def main():
             print(f"Test profile and screenshots: {profile}")
             subprocess.run(
                 [str(cache / "preview-bin" / "Preview.exe")],
-                env=dict(os.environ, TD_PREVIEW_DIR=str(profile), TD_TEST_URL=url),
+                env=dict(os.environ, TD_PREVIEW_DIR=str(profile), TD_TEST_URL=url, TD_STATUS_TEST="1"),
                 timeout=60,
                 check=True,
             )
@@ -53,13 +60,16 @@ def main():
     if error.exists():
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
     result = json.loads((profile / "check.json").read_text(encoding="utf-8-sig"))
+    signs = json.loads((profile / "indicators.json").read_text(encoding="utf-8-sig"))
+    assert signs == {"visible": True, "youtube": "未确认", "xiaohongshu": "已登录"}, signs
+    assert not status.exists(), "The test profile's status file wasn't cleared"
     assert result["count"] == 3 and {"图片", "视频"} <= set(result["found"]), result
     assert result["heading"] == "全部任务", result
     assert result["scroll"] <= result["width"], result
     assert (profile / "Downloads" / "fixture.mp4").read_bytes() == data
     for name in ("one.svg", "two.svg"):
         assert (profile / "Downloads" / name).read_bytes() == poster
-    print("Windows capture, download, album and compact layout passed.")
+    print("Windows capture, download, album, sign-in indicators and compact layout passed.")
 
 
 if __name__ == "__main__":

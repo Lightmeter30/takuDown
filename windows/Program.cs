@@ -231,6 +231,11 @@ internal sealed partial class MainWindow : Form
             return await Task.Run(() => Native.Call(msg));
         case "preferences":
             return prefs;
+        case "chromeStatus":
+            return ChromeStatus.Read();
+        case "clearChromeStatus":
+            ChromeStatus.Clear();
+            return true;
         case "preference":
             prefs[(string)msg["key"]] = msg["value"];
             File.WriteAllText(prefFile, Native.Json().Serialize(prefs));

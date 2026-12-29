@@ -21,6 +21,20 @@ internal sealed partial class MainWindow
             await Shot("start");
             await ui.ExecuteScriptAsync("view('settings')");
             await Shot("settings");
+            if (Environment.GetEnvironmentVariable("TD_STATUS_TEST") == "1" &&
+                Path.GetFileName(Native.Root).StartsWith("smoke-", StringComparison.Ordinal))
+            {
+                await ui.ExecuteScriptAsync("$('chromeStatus').scrollIntoView({block:'center'})");
+                await Shot("chrome-status");
+                File.WriteAllText(Path.Combine(Native.Root, "indicators.json"),
+                                  await ui.ExecuteScriptAsync(
+                                      "({visible:!$('chromeStatus').hidden, youtube:$('youtubeStatus').textContent," +
+                                      "xiaohongshu:$('rednoteStatus').textContent})"));
+                await ui.ExecuteScriptAsync("$('forgetChrome').click(); $('yes').click()");
+                await Task.Delay(350);
+                if (await ui.ExecuteScriptAsync("$('chromeStatus').hidden") != "true")
+                    throw new InvalidOperationException("Clearing the test profile did not hide its status");
+            }
             await ui.ExecuteScriptAsync("view('capture')");
             await Shot("sniffer");
             var url = Environment.GetEnvironmentVariable("TD_TEST_URL");

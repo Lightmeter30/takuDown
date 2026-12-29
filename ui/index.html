@@ -250,6 +250,26 @@
             <i data-icon="video"></i>
           </div>
         </div>
+        <div class="panel settings desktop" id="chromeStatus" hidden>
+          <h2>Chrome 登录状态</h2>
+          <p id="chromeChecked"></p>
+          <div>
+            <div>YouTube <b class="sign-state" id="youtubeStatus"></b></div>
+            <button class="secondary" id="openYoutube" aria-label="用内置浏览器打开 YouTube">
+              在应用内打开
+            </button>
+          </div>
+          <div>
+            <div>小红书 <b class="sign-state" id="rednoteStatus"></b></div>
+            <button class="secondary" id="openRednote" aria-label="用内置浏览器打开小红书">
+              在应用内打开
+            </button>
+          </div>
+          <div>
+            <p>这里显示上次检查的结果。Chrome 与内置浏览器分别登录，账号和凭据不会同步。</p>
+            <button class="secondary" id="forgetChrome">清除记录</button>
+          </div>
+        </div>
         <div class="panel settings">
           <h2>浏览器与隐私</h2>
           <div>

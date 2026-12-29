@@ -134,10 +134,42 @@ function view(key) {
   $('composer').hidden = !['all', 'active'].includes(key);
   $('queue').hidden = key === 'settings' || key === 'capture';
   $('prefs').hidden = key !== 'settings';
+  if (key === 'settings' && !mobile) loadChromeStatus();
   $('sniffer').hidden = key !== 'capture';
   window.scrollTo(0, 0);
   render();
 }
+async function loadChromeStatus() {
+  const panel = $('chromeStatus');
+  panel.hidden = true;
+  const snapshot = await send('chromeStatus');
+  if (!snapshot) return;
+  const text = { signed_in: '已登录', signed_out: '未登录', unknown: '未确认' };
+  const display = (el, status) => {
+    el.dataset.state = status;
+    el.textContent = text[status] || text.unknown;
+  };
+  display($('youtubeStatus'), snapshot.youtube);
+  display($('rednoteStatus'), snapshot.xiaohongshu);
+  $('chromeChecked').textContent = '上次检查于 ' + snapshot.checkedAt + '（本机时间）';
+  panel.hidden = false;
+}
+$('openYoutube').onclick = () => browse('https://www.youtube.com/');
+$('openRednote').onclick = () => browse('https://www.xiaohongshu.com/');
+$('forgetChrome').onclick = async () => {
+  if (
+    !(await ask(
+      '清除 Chrome 登录状态记录？',
+      '仅删除此设备上的检查结果，不影响两个浏览器中的登录状态。',
+      '清除',
+    ))
+  )
+    return;
+  await send('clearChromeStatus');
+  $('chromeStatus').hidden = true;
+  $('chromeChecked').textContent = $('youtubeStatus').textContent = $('rednoteStatus').textContent = '';
+  toast('已清除 Chrome 登录状态记录');
+};
 document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => view(b.dataset.view)));
 function btn(code, title, key, id) {
   return (

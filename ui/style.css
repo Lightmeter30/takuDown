@@ -578,6 +578,30 @@ p {
 .settings h2 {
   margin-bottom: 16px;
 }
+#chromeChecked {
+  margin: -6px 0 14px;
+}
+#chromeStatus .secondary {
+  flex-shrink: 0;
+}
+.sign-state {
+  display: inline-block;
+  margin-left: 8px;
+  border-radius: 7px;
+  padding: 4px 9px;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.sign-state[data-state='signed_in'] {
+  color: #087550;
+  background: #e3f8ef;
+}
+.dark .sign-state[data-state='signed_in'] {
+  color: #90e6bc;
+  background: #183d37;
+}
 .settings select {
   width: 70px;
 }
