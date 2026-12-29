@@ -1,0 +1,16 @@
+/.local/
+/target/
+/dist/
+/android/build/
+*.jks
+*.keystore
+*.pfx
+*.apk
+*.part
+*.log
+*.user
+.env*
+.vs/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,12 @@
+[package]
+name = "librqbit-sha1-wrapper"
+version = "4.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+[features]
+sha1-ring = []
+
+[dependencies]
+ring = "0.17"
