@@ -1,0 +1,47 @@
+#if PREVIEW
+using System;
+using System.Drawing;
+using System.IO;
+using System.Threading.Tasks;
+using Microsoft.Web.WebView2.Core;
+namespace TakuDown
+{
+    internal sealed partial class MainWindow
+    {
+        async Task Shot(string name)
+        {
+            await Task.Delay(600);
+            using(var stream=File.Create(Path.Combine(Native.Root,name+".png")))
+                await ui.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
+        }
+        async void Preview()
+        {
+            try {
+                await Shot("start");
+                await ui.ExecuteScriptAsync("view('settings')");
+                await Shot("settings");
+                await ui.ExecuteScriptAsync("view('capture')");
+                await Shot("sniffer");
+                var url=Environment.GetEnvironmentVariable("TD_TEST_URL");
+                if(!String.IsNullOrEmpty(url)){
+                    await ui.ExecuteScriptAsync("view('all'); $('url').value="+Native.Json().Serialize(url)+"; $('start').click()");
+                    await Task.Delay(1200);
+                    await Shot("tasks");
+                    await ui.ExecuteScriptAsync("browse("+Native.Json().Serialize(url)+")");
+                    await Task.Delay(2600);
+                    if(browser!=null&&!browser.IsDisposed) browser.Close();
+                    await Shot("found");
+                }
+                await ui.ExecuteScriptAsync("view('all'); theme(true)");
+                await Shot("dark");
+                MinimumSize=new Size(300,500);
+                ClientSize=new Size(390,800);
+                await ui.ExecuteScriptAsync("theme(false);document.documentElement.classList.add('mobile')");
+                await Shot("compact");
+                File.WriteAllText(Path.Combine(Native.Root,"check.json"),await ui.ExecuteScriptAsync("({width:innerWidth,scroll:document.body.scrollWidth,heading:$('title').textContent, count:data.tasks.length,found:items.length})"));
+            } catch(Exception ex) { Native.Failure(ex); }
+            Close();
+        }
+    }
+}
+#endif
