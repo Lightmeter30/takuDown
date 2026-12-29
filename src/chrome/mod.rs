@@ -2,7 +2,7 @@
 //! Persist permissions, never a browser session or its authentication material.
 mod cli;
 pub(crate) mod input;
-mod rednote;
+pub(crate) mod rednote;
 mod youtube;
 
 use crate::{engine::Job, source::Source};
@@ -35,7 +35,7 @@ impl Site {
         match key {
             "youtube" => Ok(Self::Youtube),
             "xiaohongshu" => Ok(Self::Xiaohongshu),
-            _ => bail!("该网站不支持 Chrome 连接"),
+            _ => bail!("该网站不支持此登录方式"),
         }
     }
     fn name(self) -> &'static str {

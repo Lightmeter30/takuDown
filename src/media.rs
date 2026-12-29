@@ -25,7 +25,7 @@ pub fn available(c: &Config) -> bool {
 }
 
 #[cfg(target_os = "android")]
-fn command(c: &Config) -> Command {
+fn command(c: &Config, _imported: bool) -> Result<Command> {
     let py = c.tools.join("python/usr");
     let ff = c.tools.join("ffmpeg/usr/lib");
     let mut cmd = Command::new(c.native.join("libpython.so"));
@@ -49,15 +49,35 @@ fn command(c: &Config) -> Command {
         .arg("--js-runtimes")
         .arg(format!("quickjs:{}", c.native.join("libqjs.so").display()));
     cmd.process_group(0);
-    cmd
+    Ok(cmd)
 }
 #[cfg(not(target_os = "android"))]
-fn command(c: &Config) -> Command {
-    let mut cmd = Command::new(c.tools.join(if cfg!(windows) {
-        "yt-dlp.exe"
+fn command(c: &Config, _imported: bool) -> Result<Command> {
+    #[cfg(windows)]
+    let mut cmd = if _imported {
+        let python = c.tools.join("python/python.exe");
+        let library = c.tools.join("yt-dlp");
+        ensure!(
+            python.is_file() && library.is_file(),
+            "Cookie 下载需要新版 Windows 完整包，解压时请保留整个 tools 目录"
+        );
+        let mut cmd = Command::new(python);
+        cmd.args([
+            "-I",
+            "-B",
+            "-X",
+            "utf8",
+            "-c",
+            include_str!("../windows/cookie-media.py"),
+        ])
+        .arg(library)
+        .args(["--no-plugin-dirs", "--no-remote-components"]);
+        cmd
     } else {
-        "yt-dlp"
-    }));
+        Command::new(c.tools.join("yt-dlp.exe"))
+    };
+    #[cfg(not(windows))]
+    let mut cmd = Command::new(c.tools.join("yt-dlp"));
     cmd.arg("--ffmpeg-location").arg(&c.tools);
     let deno = c
         .tools
@@ -68,7 +88,7 @@ fn command(c: &Config) -> Command {
     }
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
-    cmd
+    Ok(cmd)
 }
 
 // PyInstaller starts a second process. Tie the entire process tree to the task.
@@ -172,10 +192,30 @@ fn progress(j: &Job, line: &str) {
 pub async fn download(j: &Job) -> Result<PathBuf> {
     let cfg = &j.engine.config;
     ensure!(available(cfg), "媒体工具尚未安装，请使用含媒体组件的版本");
-    let mut cmd = command(cfg);
+    #[cfg(windows)]
+    let imported = j.task.imported;
+    #[cfg(not(windows))]
+    let imported = false;
+    let mut cmd = command(cfg, imported)?;
     let dir = j.dir().join("media");
     fs::create_dir_all(&dir).await?;
-    let _creds = cookies(j, &mut cmd).await?;
+    let _creds = if imported {
+        None
+    } else {
+        cookies(j, &mut cmd).await?
+    };
+    let url = web_url(&j.task.source.url)?;
+    #[cfg(windows)]
+    let (url, jar) = if imported {
+        use crate::chrome::{input, Site};
+        input::check(Site::Youtube, url.as_str())?;
+        (
+            web_url(&input::persisted(url.as_str()))?,
+            Some(j.engine.imported.youtube_jar()?),
+        )
+    } else {
+        (url, None)
+    };
     let format = match j.task.quality.as_str() {
         "audio" => "ba/b",
         "720" => "bv*[height<=720]+ba/b[height<=720]",
@@ -193,20 +233,46 @@ pub async fn download(j: &Job) -> Result<PathBuf> {
         cmd.args(["-x", "--audio-format", "m4a"]);
     }
     cmd.arg("--")
-        .arg(web_url(&j.task.source.url)?.as_str())
+        .arg(url.as_str())
         .current_dir(&dir)
-        .stdin(Stdio::null())
+        .stdin(if imported {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    j.message("正在解析媒体信息");
+    j.message(if imported {
+        "正在使用导入的 Cookie 解析 YouTube"
+    } else {
+        "正在解析媒体信息"
+    });
     let mut child = cmd.spawn().context("无法启动媒体工具")?;
     #[cfg(windows)]
     let _group = ProcessGroup::attach(&child)?;
+    #[cfg(windows)]
+    if let Some(jar) = jar {
+        use tokio::io::AsyncWriteExt;
+        // Send to the library once, over a private inherited pipe. Dropping the
+        // writer delivers EOF. Never expose these bytes in arguments or files.
+        let mut stdin = child.stdin.take().context("无法初始化媒体进程输入")?;
+        tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            stdin.write_all(jar.as_bytes()),
+        )
+        .await
+        .context("等待媒体工具读取 Cookie 超时")?
+        .context("媒体工具未能读取 Cookie")?;
+    }
     let mut out = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut err = BufReader::new(child.stderr.take().unwrap()).lines();
     let (mut stdout, mut stderr) = (true, true);
-    let mut reason = "解析失败，请尝试在嗅探窗口中登录并播放视频";
+    let mut reason = if imported {
+        "YouTube 解析失败，请检查链接、网络和导入的 Cookie 是否有效"
+    } else {
+        "解析失败，请尝试在嗅探窗口中登录并播放视频"
+    };
     while stdout || stderr {
         tokio::select! {
             _=j.cancel.cancelled()=>{
@@ -222,7 +288,7 @@ pub async fn download(j: &Job) -> Result<PathBuf> {
                 Some(s)=>{
                     progress(j,&s);
                     let s=s.to_lowercase();
-                    if s.contains("sign in")||s.contains("cookie")||s.contains("login"){reason="平台需要登录，请在嗅探窗口中登录后重试"}
+                    if s.contains("sign in")||s.contains("cookie")||s.contains("login"){reason=if imported {"YouTube 要求重新验证，请登录网站后重新导出并导入 Cookie"}else{"平台需要登录，请在嗅探窗口中登录后重试"}}
                     else if s.contains("unsupported url"){reason="该网址无专用解析器，请改用网页嗅探"}
                     else if s.contains("requested format"){reason="没有匹配的清晰度，请选最佳画质"}
                     else if s.contains("drm"){reason="不支持受 DRM 保护的媒体"}

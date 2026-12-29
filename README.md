@@ -15,7 +15,7 @@
 
 | 系统 | 使用方式 |
 | --- | --- |
-| Windows 10 / 11 x64 | 将 `takuDown-v0.1.0-Windows-x64.zip` 完整解压，保留 DLL 和 `tools` 目录，运行 `takuDown.exe`。缺少运行时可安装 [Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。 |
+| Windows 10 / 11 x64 | 将 `takuDown-v0.1.1-Windows-x64.zip` 完整解压，保留 DLL 和 `tools` 目录，运行 `takuDown.exe`。缺少运行时可安装 [Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。 |
 | Android 10 及以上 | ARM64 手机安装 `takuDown-arm64-v8a.apk`，x86_64 模拟器使用 `takuDown-x86_64.apk`。首次启动需要解压媒体组件。 |
 
 1. 将网址、分享口令中的链接或磁力链接粘贴到「全部任务」，按回车或点下载按钮。Android 也可以从其他应用选择「分享 → takuDown」。
@@ -40,10 +40,10 @@
 | --- | --- | --- |
 | 抖音 | 自动识别分享短链或作品页，读取公开分享页中的视频和图集。也可选媒体解析 | 实测短链和作品页均返回 MP4 地址，确认了响应头。部分作品要求登录 |
 | 快手 | 自动识别移动分享页。图集可逐个下载或点「全部下载」 | 实测取得视频响应头及 16 张图的列表，下载并检查了其中一张 JPEG |
-| 小红书 | Windows 可[连接 Chrome](#windows-连接-chrome-下载)下载笔记视频或图集。也可用媒体解析、内置浏览器嗅探 | 已下载单图和 5 张图片组成的图集。视频验证了 MP4 响应头，分享链接可能过期 |
+| 小红书 | Windows 可[导入 Cookie](#windows-导入-cookie)或[连接 Chrome](#windows-连接-chrome-下载)。也可用媒体解析、内置浏览器嗅探 | Chrome 模式已下载单图和 5 张图片组成的图集。视频验证了 MP4 响应头，分享链接可能过期 |
 | B 站 | 视频页或 b23.tv 短链，媒体解析 | 实测解析出分离的音视频格式。清晰度和会员内容受账号权限限制 |
 | 微信视频号 | 在内置浏览器打开能正常访问的网页，选择可用资源 | 仅验证了公开分享落地页。只在微信客户端可用、加密或需要专用播放器的内容无法直接下载 |
-| YouTube | Windows 可[连接 Chrome](#windows-连接-chrome-下载)复用当前登录，也可用媒体解析 | Chrome 实测下载 1080p 视频并合并音轨，另验证仅导出音频。普通解析可能遇到登录验证 |
+| YouTube | Windows 可[导入 Cookie](#windows-导入-cookie)或[连接 Chrome](#windows-连接-chrome-下载)，也可用媒体解析 | Chrome 实测下载 1080p 视频并合并音轨，另验证仅导出音频。平台可能要求重新验证 |
 | X / Twitter | 带媒体的帖子，媒体解析 | 实测解析出一个公开直播回放的格式，外部跳转不一定受支持 |
 | 迅雷 | 解包 `thunder://` 内的 HTTP(S) 或磁力地址。迅雷云盘分享页走网页嗅探 | 已验证迅雷封装的 HTTP 文件。无专有加速、离线下载或云盘代取功能 |
 | 夸克网盘 | 分享页走网页嗅探。在内置浏览器登录后可选「夸克 · 我的文件」 | 查看个人目录、请求所选文件下载地址的功能为实验性，依赖网页接口，尚未用已登录账号验证 |
@@ -64,8 +64,22 @@
 
 - 下载任务在本机执行。Windows 的队列和设置位于 `%LOCALAPPDATA%\takuDown`，默认下载到 `%USERPROFILE%\Downloads\takuDown`。Android 的队列和工具位于应用私有空间，下载文件先写入应用专属外部目录。
 - 续传需要在本地保存未完成任务的原始链接、路径及分片，链接可能带有临时签名。完成后队列移除源地址。清除历史记录会保留已下载文件，移除未完成任务会清理其临时分片。
-- 网页与应用控制界面使用不同的 WebView。只会为用户选择的嗅探资源请求相应网址的会话 Cookie，可在设置中禁用。浏览器自身会保存登录状态，设置中可清除。媒体工具使用临时 Cookie 文件，任务退出或下次启动时清理。网盘令牌和会话不写入任务 JSON。
+- 网页与应用控制界面使用不同的 WebView。只会为用户选择的嗅探资源请求相应网址的会话 Cookie，可在设置中禁用。内置浏览器自身会保存登录状态，设置中可清除。通过内置浏览器嗅探后交给媒体工具的会话可能使用临时文件，任务退出或下次启动时清理。手动导入的 Cookie 单独加密管理。网盘令牌和会话不写入任务 JSON。
 - 只下载你有权保存的内容。应用不提供 DRM 解密、付费限制绕过、账号验证绕过或任何站点会员权益。不要在 Issue 中提交 Cookie、令牌、私有链接或带签名的完整网址。
+
+### Windows 导入 Cookie
+
+Windows 完整版支持 YouTube 和小红书。导入后可以关闭 Chrome，也可退出并重新打开 takuDown。无需开启浏览器调试。
+
+1. 进入「设置 → 导入 Cookie」，在对应网站旁点击「导入文件」。也可以先粘贴作品链接，再从输入框下方进入导入设置。
+2. 选择自己导出的 UTF-8 文件。支持 [Netscape cookies.txt](https://curl.se/docs/http-cookies.html)、JSON 数组和包含 `cookies` 数组的 JSON 对象。文件最大 8 MiB，每站最多 512 条有效记录。一次只导入所选网站。如文件含有两个网站，可分别选择同一份文件。
+3. 出现「已导入」后，在「全部任务」粘贴视频、Shorts 或笔记分享链接，保留「自动识别」。提示和任务行会标出 Cookie。选择「媒体解析」可跳过本机导入记录及 Chrome 连接。
+
+新建自动识别任务优先使用已导入的 Cookie。该网站没有导入记录时，才使用已启用的 Chrome 连接或普通解析。导入数量表示文件中符合条件的条数，无法证明网站仍接受这次登录。网站可使会话过期、撤销登录或要求重新验证。此时请自行登录网站，重新导出并导入。导入模式不会在失败时自动启动或连接 Chrome。仅凭 Cookie 无法保证下载所有资源。
+
+**本机保存与删除**。下载器只读取你选择的文件，按站点筛选适用于 `www.youtube.com` 或 `www.xiaohongshu.com` 的记录，跳过其他域、已过期和不支持的分区记录。加密副本放在 `%LOCALAPPDATA%\takuDown\credentials` 下，使用 [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) 的当前用户范围。它不能防止有权以同一 Windows 身份运行的恶意程序访问数据。下载时不把导入的 Cookie 写入命令行、队列或明文临时文件。YouTube 媒体工具通过标准输入接收该站的记录，小红书只向指定笔记页附带 Cookie，短链与媒体文件请求不附带。
+
+导出原文件仍是明文，请妥善保管或自行删除。使用「重新导入」仅替换该站点的加密副本。「删除」会移除该站点副本并暂停使用它的任务，不影响网站账号、原导出文件或另一站点。清除内置浏览器数据不会删除手动导入的 Cookie。不要把导出文件发给他人或提交到 Git。
 
 ### Windows 连接 Chrome 下载
 
@@ -73,7 +87,7 @@
 
 1. 在当前 Chrome 中打开 YouTube 或小红书，登录自己的账号。使用 Chrome 144 或更高版本。
 2. 按照 [Chrome 自动连接说明](https://developer.chrome.com/docs/devtools/agents/get-started/configuration/) 打开 `chrome://inspect/#remote-debugging`，允许本机调试。应用的「连接帮助」可以复制地址。调试权限可访问整个浏览器，仅向可信的本机程序授权。
-3. 点击「连接 YouTube」或「连接小红书」，在 Chrome 出现连接提示时确认。之后每次粘贴链接，保留「自动识别」即可。任务行会标出 Chrome。未使用 Chrome 的失败任务可点地球图标重试。
+3. 点击「连接 YouTube」或「连接小红书」，在 Chrome 出现连接提示时确认。未导入该站 Cookie 时，粘贴链接并保留「自动识别」即可。任务行会标出 Chrome。
 4. 保持 Chrome 运行，至少打开一个已连接网站的页面。若目标网站未打开，应用可从另一个已授权站点打开它的首页。若提示登录过期，先在 Chrome 里登录，再重试。需要使用普通解析器时选择「媒体解析」。
 
 <details>

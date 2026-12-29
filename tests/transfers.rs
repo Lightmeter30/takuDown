@@ -68,6 +68,86 @@ fn output(v: &Value) -> PathBuf {
 
 #[cfg(windows)]
 #[tokio::test]
+async fn imported_session_routes_are_private_persistent_and_site_specific() {
+    let dir = TempDir::new().unwrap();
+    let state = dir.path().join("state");
+    let export = dir.path().join("test-input.txt");
+    let e = create(&dir);
+    fs::write(
+        &export,
+        concat!(
+            ".youtube.com\tTRUE\t/\tTRUE\t0\tsample\tSYNTHETIC_YT\n",
+            ".xiaohongshu.com\tTRUE\t/\tTRUE\t0\tsample\tSYNTHETIC_XHS\n"
+        ),
+    )
+    .unwrap();
+    for site in ["youtube", "xiaohongshu"] {
+        let result = e
+            .request(json!({"action":"cookieVault","op":"import","site":site,"nativePath":export}))
+            .unwrap();
+        assert_eq!(result[site]["count"], 1);
+        assert!(!result.to_string().contains("SYNTHETIC"));
+    }
+    drop(e);
+    fs::remove_file(&export).unwrap();
+    fs::write(
+        state.join("chrome-sites.json"),
+        br#"{"youtube":true,"xiaohongshu":true}"#,
+    )
+    .unwrap();
+    let e = create(&dir);
+    e.request(json!({"action":"settings","limit":1})).unwrap();
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    e.request(
+        json!({"action":"add","url":format!("http://{}/block",socket.local_addr().unwrap())}),
+    )
+    .unwrap();
+    let mut ids = Vec::new();
+    for (url,mode) in [
+        ("https://youtu.be/abcdefghijk?si=PRIVATE_TEST","auto"),
+        ("https://www.xiaohongshu.com/explore/0123456789abcdef01234567?xsec_token=SENSITIVE_TEST","auto"),
+        ("https://youtu.be/abcdefghijX","media")
+    ]{
+        ids.push(e.request(json!({"action":"add","mode":mode,"url":url})).unwrap());
+    }
+    let rows = tasks(&e);
+    for t in &rows[1..3] {
+        assert_eq!(t["imported"], true);
+        assert_eq!(t["chrome"], false);
+    }
+    assert_eq!(rows[3]["imported"], false);
+    e.request(json!({"action":"pause","id":ids[2]})).unwrap();
+    e.request(json!({"action":"resume","id":ids[2],"useImported":true}))
+        .unwrap();
+    assert_eq!(tasks(&e)[3]["imported"], true);
+    let disk = fs::read_to_string(state.join("queue.json")).unwrap();
+    for s in [
+        "SYNTHETIC",
+        "PRIVATE_TEST",
+        "SENSITIVE_TEST",
+        "xsec_token",
+        "test-input.txt",
+        "nativePath",
+    ] {
+        assert!(!disk.contains(s));
+    }
+    let removed = e
+        .request(json!({"action":"cookieVault","op":"remove","site":"youtube"}))
+        .unwrap();
+    assert_eq!(removed["youtube"]["present"], false);
+    assert_eq!(removed["xiaohongshu"]["count"], 1);
+    let rows = tasks(&e);
+    assert_eq!(rows[1]["status"], "paused");
+    assert_eq!(rows[2]["status"], "queued");
+    assert_eq!(rows[3]["status"], "paused");
+    assert!(e
+        .request(json!({"action":"resume","id":ids[0],"useImported":true}))
+        .is_err());
+    e.request(json!({"action":"pauseAll"})).unwrap();
+}
+
+#[cfg(windows)]
+#[tokio::test]
 async fn chrome_permissions_queue_and_redaction() {
     let dir = TempDir::new().unwrap();
     let state = dir.path().join("state");

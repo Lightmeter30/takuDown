@@ -3,6 +3,8 @@ mod catalog;
 mod chrome;
 mod engine;
 mod http;
+#[cfg(windows)]
+mod imported;
 mod kuaishou;
 mod media;
 mod quark;

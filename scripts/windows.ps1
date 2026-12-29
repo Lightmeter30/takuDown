@@ -1,9 +1,11 @@
-param([switch]$SkipCore,[switch]$Preview,[switch]$Lite)
+param([switch]$SkipCore,[switch]$Preview,[switch]$Lite,
+      [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$WindowsDir='windows')
 . "$PSScriptRoot/common.ps1"
 . "$PSScriptRoot/icon.ps1"
 . "$PSScriptRoot/chrome-bundle.ps1"
+. "$PSScriptRoot/cookie-runtime.ps1"
 if(!$SkipCore){& "$PSScriptRoot/build-core.ps1" windows}
-$Out=if($Preview){"$Cache/preview-bin"}elseif($Lite){"$Dist/windows-lite"}else{"$Dist/windows"}
+$Out=if($Preview){"$Cache/preview-bin"}elseif($Lite){"$Dist/windows-lite"}else{"$Dist/$WindowsDir"}
 New-Item -ItemType Directory -Force $Out | Out-Null
 $package=Get-Dependency 'webview.zip' 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4443.33/microsoft.web.webview2.1.0.4443.33.nupkg' 'A570CB0767DB31C525040C4F889AA32CEDBD71FF92D5FC2E0E98B85F9530D44B'
 $web="$Cache/webview"
@@ -32,6 +34,7 @@ if(!$Lite -and !$Preview){
     $tools="$Out/tools"
     New-Item -ItemType Directory -Force $tools | Out-Null
     Install-ChromeCliBundle $tools
+    Install-CookieRuntime $tools
     Copy-Item "$Root/third_party/yt-dlp-LICENSE.txt","$Root/third_party/deno-LICENSE.txt" $tools -Force
     $yt=Get-Dependency 'yt-dlp.exe' 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe' '4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6'
     Copy-Item $yt $tools -Force

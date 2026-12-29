@@ -232,6 +232,38 @@ internal sealed partial class MainWindow : Form
             return await Task.Run(() => Native.Call(msg));
         case "preferences":
             return prefs;
+        case "cookieVault":
+        {
+            // The renderer never selects a path and never sees the file's contents.
+            string op = (string)msg["op"];
+            if (op == "get")
+                return await Task.Run(() => Native.Call(new { action, op }));
+            string site = (string)msg["site"];
+            if (site != "youtube" && site != "xiaohongshu")
+                throw new Exception("不支持这个网站");
+            if (op == "remove")
+                return await Task.Run(() => Native.Call(new { action, op, site }));
+            if (op != "import")
+                throw new Exception("未知的 Cookie 操作");
+            string nativePath;
+#if PREVIEW
+            if (Environment.GetEnvironmentVariable("TD_CONNECTION_TEST") == "1" &&
+                Path.GetFileName(Native.Root).StartsWith("smoke-", StringComparison.Ordinal))
+                nativePath = Path.Combine(Native.Root, "synthetic.txt");
+            else
+#endif
+            using (var dlg = new OpenFileDialog {
+                Title = "导入 " + (site == "youtube" ? "YouTube" : "小红书") + " Cookie",
+                Filter = "Cookie 导出文件|*.txt;*.json;*.cookies|所有文件|*.*",
+                RestoreDirectory = true, CheckFileExists = true, Multiselect = false
+            })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK)
+                    return null;
+                nativePath = dlg.FileName;
+            }
+            return await Task.Run(() => Native.Call(new { action, op, site, nativePath }));
+        }
         case "chrome":
             // Chrome interaction must stay off the WinForms message loop.
             return await Task.Run(() => Native.Call(msg));

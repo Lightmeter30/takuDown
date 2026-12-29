@@ -2558,7 +2558,7 @@ dependencies = [
 
 [[package]]
 name = "takudown"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2581,6 +2581,7 @@ dependencies = [
  "url",
  "uuid",
  "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

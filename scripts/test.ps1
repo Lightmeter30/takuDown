@@ -1,11 +1,11 @@
 #Requires -Version 7.2
-param([switch]$SkipBuild)
+param([switch]$SkipBuild,[ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$WindowsDir='windows')
 . "$PSScriptRoot/common.ps1"
 Push-Location $Root
 try {
-    if(!$SkipBuild){ & "$PSScriptRoot/windows.ps1" }
+    if(!$SkipBuild){ & "$PSScriptRoot/windows.ps1" -WindowsDir $WindowsDir }
     & "$PSScriptRoot/windows.ps1" -SkipCore -Preview
-    $env:TD_TOOLS = "$Dist/windows/tools"
+    $env:TD_TOOLS = "$Dist/$WindowsDir/tools"
     $env:TD_VIDEO = "$Cache/qa-silent.mp4"
     $env:NO_PROXY = "localhost,127.0.0.1,::1"
     if ((rustc -vV | Select-String 'host: .*windows-gnu')) {
@@ -20,5 +20,6 @@ try {
     Invoke-Checked 'cargo' @('clippy','--locked','--all-targets','--release','--','-D','warnings')
     Invoke-Checked 'cargo' @('test','--release','--locked','--','--include-ignored')
     Invoke-Checked "$env:TD_TOOLS/chrome/node.exe" @("$Root/tests/chrome-pages.mjs")
+    Invoke-Checked 'python' @("$PSScriptRoot/cookie-smoke.py")
     Invoke-Checked 'python' @("$PSScriptRoot/smoke.py")
 } finally { Pop-Location }

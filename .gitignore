@@ -8,6 +8,12 @@ chrome-login-status.json
 chrome-sites.json
 chrome-sites.tmp
 session-*.txt
+*.dpapi
+*.dpapi.tmp
+cookies.txt
+cookies.json
+*.cookies.txt
+*.cookies.json
 *.pfx
 *.apk
 *.part

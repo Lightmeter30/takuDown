@@ -1,3 +1,4 @@
+mod imported;
 use super::{cli::Cli, finish, input, mux, verify_media, Site};
 use crate::{
     engine::Job,
@@ -83,7 +84,7 @@ fn extension(bytes: &[u8], video: bool) -> Option<&'static str> {
     }
 }
 
-// Each asset is fetched without Chrome's account credentials. Do not follow a
+// Each asset is fetched without account credentials. Do not follow a
 // redirect even when its original address passed our CDN check.
 async fn fetch(
     j: &Job,
@@ -142,11 +143,10 @@ async fn save_asset(
     let ext = extension(&head, video).context("未识别媒体文件")?;
     Ok((written, ext))
 }
-pub async fn download(j: &Job) -> Result<PathBuf> {
-    let (id, path) = input::resolve(&j.task.source.url).await?;
+async fn from_browser(j: &Job, id: &str, path: &str) -> Result<Note> {
     let cli = Cli::connect(&j.engine.config.tools).await?;
     let page = cli
-        .authorized_page(Site::Xiaohongshu, Some(&id), j.engine.chrome.get())
+        .authorized_page(Site::Xiaohongshu, Some(id), j.engine.chrome.get())
         .await?;
     j.message("正在通过 Chrome 读取小红书笔记");
     let request = STANDARD.encode(serde_json::to_vec(
@@ -154,7 +154,16 @@ pub async fn download(j: &Job) -> Result<PathBuf> {
     )?);
     let script =
         include_str!("../../windows/chrome/xiaohongshu.js").replace("__REQUEST__", &request);
-    let note: Note = cli.evaluate(page, &script).await?;
+    cli.evaluate(page, &script).await
+}
+pub async fn download(j: &Job) -> Result<PathBuf> {
+    let (id, path) = input::resolve(&j.task.source.url).await?;
+    let note = if j.task.imported {
+        j.message("正在使用导入的 Cookie 读取小红书笔记");
+        imported::fetch(j, &id, &path).await?
+    } else {
+        from_browser(j, &id, &path).await?
+    };
     check(&note)?;
     ensure!(
         note.video || j.task.quality != "audio",

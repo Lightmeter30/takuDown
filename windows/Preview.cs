@@ -34,6 +34,23 @@ internal sealed partial class MainWindow
                                   await ui.ExecuteScriptAsync(
                                       "({youtube:$('youtubeStatus').textContent, xiaohongshu:$('xiaohongshuStatus').textContent," +
                                       "hint:$('chromeHint').hidden ? null : $('chromeHintAction').textContent})"));
+                await ui.ExecuteScriptAsync("$('cookieShortcut').click(); $('youtubeImport').click()");
+                await Shot("cookie-import");
+                if (await ui.ExecuteScriptAsync(
+                        "$('youtubeCookieStatus').textContent==='已导入 1 条' && $('xiaohongshuCookieStatus').textContent==='未导入' && " +
+                        "$('chromeHintAction').textContent==='管理 Cookie' && !document.body.innerText.includes('FIXTURE_ONLY')") != "true")
+                    throw new InvalidOperationException("Import state or hint did not match");
+                await ui.ExecuteScriptAsync("view('all'); resize()");
+                await Shot("cookie-hint");
+                await ui.ExecuteScriptAsync("$('chromeHintAction').click(); $('youtubeForget').click(); $('no').click()");
+                if (await ui.ExecuteScriptAsync("$('youtubeForget').hidden") != "false")
+                    throw new InvalidOperationException("Cancel should keep the encrypted file");
+                await ui.ExecuteScriptAsync("$('youtubeForget').click(); $('yes').click()");
+                await Task.Delay(450);
+                if (await ui.ExecuteScriptAsync(
+                        "$('youtubeCookieStatus').textContent==='未导入' && $('youtubeForget').hidden && " +
+                        "$('chromeHintAction').textContent==='管理连接'") != "true")
+                    throw new InvalidOperationException("Removing imported cookies did not restore the original route");
                 await ui.ExecuteScriptAsync("$('chromeHintAction').click(); $('youtubeConnect').click(); $('yes').click()");
                 await Task.Delay(350);
                 if (await ui.ExecuteScriptAsync("$('youtubeStatus').textContent==='未连接'&&$('chromeHintAction').textContent==='连接 Chrome'") != "true")

@@ -69,7 +69,7 @@ fn short(input: &str) -> Option<Url> {
     Some(u)
 }
 
-// Only canonical content identifiers are kept for Chrome jobs on disk.
+// Only canonical content identifiers are kept for authenticated jobs on disk.
 // A resumed signed share may need a fresh share URL if its post is not open.
 pub(crate) fn persisted(input: &str) -> String {
     if let Some(id) = video_id(input) {
@@ -81,15 +81,15 @@ pub(crate) fn persisted(input: &str) -> String {
     short(input).map(Into::into).unwrap_or_default()
 }
 
-pub(super) fn check(site: Site, input: &str) -> Result<()> {
+pub(crate) fn check(site: Site, input: &str) -> Result<()> {
     match site {
         Site::Youtube => ensure!(
             video_id(input).is_some(),
-            "Chrome 下载需要具体的 YouTube 视频或 Shorts 链接"
+            "请提供具体的 YouTube 视频或 Shorts 链接"
         ),
         Site::Xiaohongshu => ensure!(
             post_id(input).is_some() || short(input).is_some(),
-            "Chrome 下载需要小红书笔记链接或分享短链"
+            "请提供小红书笔记链接或分享短链"
         ),
     }
     Ok(())
@@ -119,8 +119,8 @@ pub(super) async fn resolve(input: &str) -> Result<(String, String)> {
                 .to_owned();
             return Ok((id, path));
         }
-        // No Chrome state accompanies the short-link lookup. Never follow an
-        // arbitrary Location header or request the destination outside Chrome.
+        // Never send account data to a short-link service or follow an
+        // arbitrary Location header.
         let link = short(url.as_str()).context("小红书分享链接已失效，请重新复制笔记链接")?;
         let resp = client.get(link.clone()).send().await?;
         ensure!(

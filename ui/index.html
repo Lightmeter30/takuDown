@@ -61,7 +61,7 @@
           <path id="chart" fill="none" stroke="#527aff" stroke-width="2" />
         </svg>
       </div>
-      <div class="version">takuDown · v0.1.0</div>
+      <div class="version">takuDown · v0.1.1</div>
     </aside>
     <main>
       <header>
@@ -121,7 +121,9 @@
           <button id="torrent"><i data-icon="plus"></i>导入种子</button>
         </div>
         <div class="desktop" id="chromeHint" hidden>
-          <span id="chromeHintText"></span><button id="chromeHintAction">连接 Chrome</button>
+          <span id="chromeHintText"></span>
+          <button id="cookieShortcut" hidden>导入 Cookie</button>
+          <button id="chromeHintAction">连接 Chrome</button>
         </div>
         <div id="advanced" hidden>
           <label
@@ -253,9 +255,42 @@
             <i data-icon="video"></i>
           </div>
         </div>
+        <div class="panel settings desktop" id="cookiePanel">
+          <h2>导入 Cookie</h2>
+          <p id="cookieIntro">
+            选择自己导出的 Netscape cookies.txt 或 JSON 文件。导入后用「自动识别」下载，可以关闭 Chrome。
+          </p>
+          <div>
+            <div>
+              YouTube <b class="sign-state" id="youtubeCookieStatus">未导入</b>
+              <p>视频、Shorts 和音频</p>
+            </div>
+            <div class="cookie-controls">
+              <button id="youtubeForget" hidden>删除</button>
+              <button class="secondary" id="youtubeImport">导入文件</button>
+            </div>
+          </div>
+          <div>
+            <div>
+              小红书 <b class="sign-state" id="xiaohongshuCookieStatus">未导入</b>
+              <p>视频笔记和整组图片</p>
+            </div>
+            <div class="cookie-controls">
+              <button id="xiaohongshuForget" hidden>删除</button>
+              <button class="secondary" id="xiaohongshuImport">导入文件</button>
+            </div>
+          </div>
+          <p id="cookiePrivacy">
+            只保存所选网站的 Cookie，使用当前 Windows
+            账户在本机加密。原文件仍是明文，请妥善保管或删除。失效后需重新导入。
+          </p>
+          <p id="cookieFeedback" role="status" hidden></p>
+        </div>
         <div class="panel settings desktop" id="chromePanel">
           <h2>使用 Chrome 登录下载</h2>
-          <p id="chromeIntro">连接后，粘贴作品链接并选择「自动识别」即可使用 Chrome 中当前登录的账号。</p>
+          <p id="chromeIntro">
+            未导入 Cookie 时，「自动识别」可使用已连接的 Chrome 账号。已导入的网站优先用本机 Cookie。
+          </p>
           <div>
             <div>
               YouTube <b class="sign-state" id="youtubeStatus">未连接</b>
@@ -311,7 +346,7 @@
         </div>
         <div class="panel settings">
           <h2>关于 takuDown</h2>
-          <p>v0.1.0 · Rust / GPL-3.0-or-later</p>
+          <p>v0.1.1 · Rust / GPL-3.0-or-later</p>
           <p>
             媒体解析使用 yt-dlp 和 FFmpeg。受站点登录、地区或下载权限限制的资源可能不可用。暂不支持 DRM
             加密内容。

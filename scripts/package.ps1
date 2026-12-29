@@ -1,9 +1,10 @@
 #Requires -Version 7.2
-param([switch]$SkipBuild)
+param([switch]$SkipBuild,[ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$WindowsDir='windows')
 . "$PSScriptRoot/common.ps1"
 . "$PSScriptRoot/chrome-bundle.ps1"
+. "$PSScriptRoot/cookie-runtime.ps1"
 if(!$SkipBuild) {
-    & "$PSScriptRoot/windows.ps1"
+    & "$PSScriptRoot/windows.ps1" -WindowsDir $WindowsDir
     foreach($abi in 'arm64-v8a','x86_64') { & "$PSScriptRoot/android.ps1" -Abi $abi }
 }
 
@@ -11,7 +12,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $version = (Select-String -Path "$Root/Cargo.toml" -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
 if(!$version){throw 'Missing app version'}
 $name="takuDown-v$version-Windows-x64"
-$windows=Join-Path $Dist 'windows'
+$windows=Join-Path $Dist $WindowsDir
 $zipPath=Join-Path $Dist "$name.zip"
 $tmp=Join-Path $Cache ("package-"+[guid]::NewGuid().ToString('N')+'.zip')
 # Never publish other files that happen to be in the build directory.
@@ -24,6 +25,7 @@ $files=@(
     'tools/avutil-60.dll','tools/swresample-6.dll','tools/swscale-9.dll'
 )
 $files+=@(Get-ChromeBundleFiles)
+$files+=@(Get-CookieBundleFiles)
 $archive=[IO.Compression.ZipFile]::Open($tmp,[IO.Compression.ZipArchiveMode]::Create)
 try {
     foreach($relative in $files){

@@ -140,6 +140,67 @@ function view(key) {
 }
 const chromeNames = { youtube: 'YouTube', xiaohongshu: '小红书' };
 let connections = {};
+let vault = {};
+function showCookieSettings() {
+  view('settings');
+  $('cookiePanel').scrollIntoView({ block: 'center' });
+}
+$('cookieShortcut').onclick = showCookieSettings;
+function paintVault(next) {
+  vault = next;
+  for (const [key, name] of Object.entries(chromeNames)) {
+    const state = next[key];
+    const badge = $(key + 'CookieStatus');
+    badge.dataset.state = !state.present ? 'off' : state.count ? 'enabled' : 'expired';
+    badge.textContent = !state.present
+      ? '未导入'
+      : state.unreadable
+        ? '无法读取'
+        : state.expired
+          ? '已过期'
+          : '已导入 ' + state.count + ' 条';
+    const button = $(key + 'Import');
+    button.textContent = state.present ? '重新导入' : '导入文件';
+    button.setAttribute('aria-label', button.textContent + ' · ' + name);
+    $(key + 'Forget').hidden = !state.present;
+    $(key + 'Forget').setAttribute('aria-label', '删除 ' + name + ' Cookie');
+  }
+  showChromeHint();
+}
+async function changeCookies(key, op) {
+  if (mobile) return;
+  const name = chromeNames[key];
+  const remove = op === 'remove';
+  if (
+    remove &&
+    !(await ask(
+      '删除 ' + name + ' Cookie？',
+      '将删除本机加密副本，并暂停使用它的任务。原导出文件和网站登录不受影响。' +
+        (connections[key] ? '新建的自动识别任务将使用已连接的 Chrome。' : ''),
+      '删除',
+    ))
+  )
+    return;
+  const feedback = $('cookieFeedback');
+  feedback.hidden = true;
+  const buttons = document.querySelectorAll('#cookiePanel button');
+  buttons.forEach((b) => (b.disabled = true));
+  try {
+    const next = await send('cookieVault', { op, site: key });
+    if (!next) return;
+    paintVault(next);
+    feedback.textContent = remove
+      ? '已删除 ' + name + ' 的本机 Cookie。'
+      : name + ' 已导入 ' + next[key].count + ' 条 Cookie。使用「自动识别」即可下载，无需打开 Chrome。';
+    feedback.hidden = false;
+    await refresh();
+  } catch (error) {
+    feedback.textContent = error.message;
+    feedback.hidden = false;
+  } finally {
+    buttons.forEach((b) => (b.disabled = false));
+  }
+}
 function paintConnections(next) {
   connections = next;
   for (const [key, name] of Object.entries(chromeNames)) {
@@ -159,7 +220,7 @@ async function chromeConnection(key) {
   const yes = await ask(
     active ? '断开 ' + name + ' 连接？' : '使用 Chrome 中的 ' + name + ' 账号下载？',
     active
-      ? '相关的 Chrome 任务将暂停。以后自动识别的链接使用普通媒体解析。Chrome 中的账号会保持登录。'
+      ? '相关的 Chrome 任务将暂停。已导入的 Cookie 和 Chrome 中的账号不受影响。'
       : '请先在 Chrome 中打开 ' +
           name +
           ' 并登录。应用将通过本机调试连接检查站点，并在你添加作品时使用当前浏览器会话。' +
@@ -178,7 +239,9 @@ async function chromeConnection(key) {
     paintConnections(await send('chrome', { op: active ? 'disconnect' : 'connect', site: key }));
     feedback.textContent = active
       ? '已断开 ' + name
-      : name + ' 已启用。下次粘贴链接时会自动使用当前 Chrome 会话。';
+      : name +
+        ' 已连接。' +
+        (vault[key]?.present ? '自动识别仍优先使用导入的 Cookie。' : '自动识别将使用当前 Chrome 会话。');
     toast(feedback.textContent);
   } catch (error) {
     paintConnections(connections);
@@ -194,6 +257,8 @@ async function chromeConnection(key) {
 }
 for (const key of Object.keys(chromeNames)) {
   $(key + 'Connect').onclick = () => chromeConnection(key);
+  $(key + 'Import').onclick = () => changeCookies(key, 'import');
+  $(key + 'Forget').onclick = () => changeCookies(key, 'remove');
 }
 $('copyChromeSettings').onclick = async () => {
   await send('copy', { text: 'chrome://inspect/#remote-debugging' });
@@ -214,6 +279,22 @@ function showChromeHint() {
     } catch {}
   }
   if (!keys.size) return;
+  const imported = [...keys].filter((k) => vault[k]?.present);
+  $('cookieShortcut').hidden = imported.length > 0;
+  if (imported.length) {
+    const invalid = imported.filter((k) => !vault[k].count);
+    const labels = (list) => list.map((k) => chromeNames[k]).join('、');
+    const live = [...keys].filter((k) => !vault[k]?.present && connections[k]);
+    $('chromeHintText').textContent = invalid.length
+      ? labels(invalid) + ' 的 Cookie 已过期或无法读取，请重新导入。'
+      : labels(imported) +
+        ' 将使用导入的 Cookie。' +
+        (live.length ? labels(live) + ' 将使用 Chrome。' : '可以关闭 Chrome。');
+    $('chromeHintAction').textContent = '管理 Cookie';
+    $('chromeHintAction').onclick = showCookieSettings;
+    hint.hidden = false;
+    return;
+  }
   const first = Array.from(keys).find((k) => !connections[k]);
   $('chromeHintText').textContent = first
     ? '需要登录才能下载 ' + chromeNames[first] + ' 的内容？'
@@ -255,7 +336,7 @@ function task(t) {
   const measured = !!t.total || (busy && Number.isFinite(t.buffered_percent));
   const pct = t.total ? Math.min(100, (t.done / t.total) * 100) : t.buffered_percent || 0;
   const details = [
-    t.chrome ? t.site + ' · Chrome' : t.site,
+    t.imported ? t.site + ' · Cookie' : t.chrome ? t.site + ' · Chrome' : t.site,
     format(t.done) + (complete || !t.total ? '' : ' / ' + format(t.total)),
     t.message,
   ];
@@ -267,8 +348,12 @@ function task(t) {
       : t.status === 'stopping'
         ? ''
         : btn('resume', err ? '重试' : '继续', err ? 'retry' : 'play', t.id);
-  if (!mobile && err && !t.chrome && t.kind === 'media' && Object.values(chromeNames).includes(t.site))
-    control += btn('chromeRetry', '通过 Chrome 登录下载', 'globe', t.id);
+  if (!mobile && err && t.kind === 'media' && Object.values(chromeNames).includes(t.site)) {
+    const key = Object.keys(chromeNames).find((k) => chromeNames[k] === t.site);
+    if (t.imported) control += btn('manageCookies', '管理已导入的 Cookie', 'globe', t.id);
+    else if (vault[key]?.present) control += btn('cookieRetry', '改用已导入的 Cookie 下载', 'globe', t.id);
+    else if (!t.chrome) control += btn('chromeRetry', '通过 Chrome 登录下载', 'globe', t.id);
+  }
   if (err && t.kind !== 'torrent' && !['百度网盘 API', '夸克网盘'].includes(t.site))
     control += btn('inspect', '尝试网页嗅探', 'radar', t.id);
   if (!busy && t.status !== 'stopping') control += btn('remove', '移除记录', 'trash', t.id);
@@ -562,10 +647,28 @@ async function respond(e) {
   const id = b.dataset.id,
     action = b.dataset.do;
   if (action === 'capture') return view('capture');
+  if (action === 'manageCookies') return showCookieSettings();
+  if (action === 'cookieRetry') {
+    await send('resume', { id, useImported: true });
+    return refresh();
+  }
   if (action === 'resume' && !mobile) {
     const task = data.tasks.find((t) => t.id === id);
     const key = Object.keys(chromeNames).find((k) => chromeNames[k] === task?.site);
+    if (task?.imported && !vault[key]?.count) {
+      showCookieSettings();
+      toast('请重新导入 ' + chromeNames[key] + ' Cookie 后继续');
+      return;
+    }
     if (task?.chrome && key && !connections[key]) {
+      if (
+        vault[key]?.present &&
+        (await ask('改用导入的 Cookie 继续？', '此任务原先使用的 Chrome 连接已断开。', '使用 Cookie'))
+      ) {
+        await send('resume', { id, useImported: true });
+        return refresh();
+      }
+      if (vault[key]?.present) return;
       await chromeConnection(key);
       if (!connections[key]) return;
     }
@@ -862,7 +965,7 @@ $('wipe').onclick = async () => {
     !(await ask(
       '清除内置浏览器数据？',
       '内置浏览器会退出登录并断开网盘。正在传输的请求和未完成的下载链接会保留。' +
-        (mobile ? '' : '此操作不影响 Chrome 连接和账号。'),
+        (mobile ? '' : '此操作不影响已导入的 Cookie 和 Chrome 连接。'),
       '清除',
     ))
   )
@@ -897,7 +1000,10 @@ document.addEventListener('keydown', (e) => {
 });
 (async () => {
   const opts = await send('preferences');
-  if (!mobile) paintConnections(await send('chrome', { op: 'get' }));
+  if (!mobile) {
+    paintVault(await send('cookieVault', { op: 'get' }));
+    paintConnections(await send('chrome', { op: 'get' }));
+  }
   theme(opts.dark === 'true');
   $('defaultThreads').value = $('threads').value = opts.threads || '6';
   $('useCookie').checked = opts.cookie !== 'false';

@@ -58,6 +58,9 @@ pub struct Task {
     #[serde(default)]
     pub chrome: bool,
     #[cfg(windows)]
+    #[serde(default)]
+    pub imported: bool,
+    #[cfg(windows)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub buffered_percent: Option<f64>,
     #[serde(skip)]
@@ -86,6 +89,8 @@ pub struct Engine {
     pub config: Config,
     #[cfg(windows)]
     pub(crate) chrome: crate::chrome::Connections,
+    #[cfg(windows)]
+    pub(crate) imported: crate::imported::Store,
     pub(crate) baidu: Mutex<String>,
     pub(crate) quark: Mutex<SessionData>,
     queue: Mutex<Queue>,
@@ -126,6 +131,8 @@ impl Job {
                 crate::catalog::download(self).await
             }
             Kind::File => http::download(self).await,
+            #[cfg(windows)]
+            Kind::Media if self.task.imported => crate::imported::download(self).await,
             #[cfg(windows)]
             Kind::Media if self.task.chrome => crate::chrome::download(self).await,
             Kind::Media => media::download(self).await,
@@ -197,6 +204,8 @@ impl Engine {
         Ok(Arc::new(Self {
             #[cfg(windows)]
             chrome: crate::chrome::Connections::new(&config.state),
+            #[cfg(windows)]
+            imported: crate::imported::Store::new(&config.state),
             config,
             baidu: Mutex::new(String::new()),
             quark: Mutex::new(SessionData::default()),
@@ -214,7 +223,7 @@ impl Engine {
                     t["url"] = json!("")
                 }
                 #[cfg(windows)]
-                if t["chrome"] == true {
+                if t["chrome"] == true || t["imported"] == true {
                     t.as_object_mut().unwrap().remove("buffered_percent");
                     t["url"] = json!(crate::chrome::input::persisted(
                         t["url"].as_str().unwrap_or_default()
@@ -292,6 +301,40 @@ impl Engine {
     }
     pub fn request(self: &Arc<Self>, v: Value) -> Result<Value> {
         let action = field(&v, "action");
+        #[cfg(windows)]
+        if action == "cookieVault" {
+            use crate::chrome::Site;
+            let op = field(&v, "op");
+            if op == "get" {
+                return Ok(self.imported.info());
+            }
+            let site = Site::key(field(&v, "site"))?;
+            let mut q = self.queue.lock().unwrap();
+            match op {
+                "import" => self
+                    .imported
+                    .import(Path::new(field(&v, "nativePath")), site)?,
+                "remove" => {
+                    self.imported.remove(site)?;
+                    let Queue { running, tasks, .. } = &mut *q;
+                    for t in tasks
+                        .iter_mut()
+                        .filter(|t| t.imported && Site::from_source(&t.source) == Some(site))
+                    {
+                        if let Some(cancel) = running.get(&t.id) {
+                            t.status = Status::Stopping;
+                            cancel.cancel();
+                        } else if t.status == Status::Queued {
+                            t.status = Status::Paused;
+                            t.message = "本机 Cookie 已删除，请重新导入后继续".into();
+                        }
+                    }
+                    self.schedule(&mut q);
+                }
+                _ => bail!("未知的 Cookie 操作"),
+            }
+            return Ok(self.imported.info());
+        }
         #[cfg(windows)]
         if action == "chrome" {
             use crate::chrome::Site;
@@ -449,11 +492,20 @@ impl Engine {
                     session.agent = crate::share::MOBILE_AGENT.to_owned();
                 }
                 #[cfg(windows)]
-                let chrome =
-                    self.chrome
-                        .route(&src, field(&v, "mode"), v.get("session").is_some())?;
+                let (imported, chrome) = {
+                    let mode = field(&v, "mode");
+                    let in_app = v.get("session").is_some();
+                    let imported = self.imported.route(&src, mode, in_app)?;
+                    let chrome = !imported && self.chrome.route(&src, mode, in_app)?;
+                    if imported || chrome {
+                        session = SessionData::default();
+                    }
+                    (imported, chrome)
+                };
                 let task = Task {
                     id,
+                    #[cfg(windows)]
+                    imported,
                     #[cfg(windows)]
                     chrome,
                     #[cfg(windows)]
@@ -511,12 +563,21 @@ impl Engine {
                             }
                             _ if t.status == Status::Paused || t.status == Status::Failed => {
                                 #[cfg(windows)]
-                                if action == "resume" && v["useChrome"] == true {
+                                if action == "resume" && v["useImported"] == true {
+                                    ensure!(
+                                        self.imported.route(&t.source, "auto", false)?,
+                                        "请先在设置中导入对应网站的 Cookie"
+                                    );
+                                    t.chrome = false;
+                                    t.imported = true;
+                                    t.session = SessionData::default();
+                                } else if action == "resume" && v["useChrome"] == true {
                                     ensure!(
                                         self.chrome.route(&t.source, "auto", false)?,
                                         "请先在设置中连接对应网站"
                                     );
                                     t.chrome = true;
+                                    t.imported = false;
                                     t.session = SessionData::default();
                                 }
                                 t.status = Status::Queued;

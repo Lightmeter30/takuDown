@@ -16,6 +16,8 @@ def main():
     # Exercise real settings/queue integration without controlling a browser.
     status = profile / "chrome-sites.json"
     status.write_text(json.dumps({"youtube": True, "xiaohongshu": False}), encoding="utf-8")
+    export = profile / "synthetic.txt"
+    export.write_text(".youtube.com\tTRUE\t/\tTRUE\t0\tdemo\tFIXTURE_ONLY\n", encoding="utf-8")
     # Small enough to be ignored by WebResourceResponseReceived, so seeing
     # this image verifies that the DOM scanner handled an extensionless URL.
     poster = b'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><circle cx="120" cy="120" r="100"/></svg>'
@@ -59,13 +61,15 @@ def main():
     signs = json.loads((profile / "indicators.json").read_text(encoding="utf-8-sig"))
     assert signs == {"youtube": "已启用", "xiaohongshu": "未连接", "hint": "管理连接"}, signs
     assert json.loads(status.read_text()) == {"youtube": False, "xiaohongshu": False}
+    assert export.is_file() and not list((profile / "credentials").iterdir())
+    assert b"FIXTURE_ONLY" not in (profile / "queue.json").read_bytes()
     assert result["count"] == 3 and {"图片", "视频"} <= set(result["found"]), result
     assert result["heading"] == "全部任务", result
     assert result["scroll"] <= result["width"], result
     assert (profile / "Downloads" / "fixture.mp4").read_bytes() == data
     for name in ("one.svg", "two.svg"):
         assert (profile / "Downloads" / name).read_bytes() == poster
-    print("Windows capture, download, album, Chrome connection controls and compact layout passed.")
+    print("Windows capture, download, album, cookie import/removal, Chrome controls and compact layout passed.")
 
 
 if __name__ == "__main__":
