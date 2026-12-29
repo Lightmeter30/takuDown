@@ -29,6 +29,7 @@ fn create(dir: &TempDir) -> Arc<Engine> {
                 .map(PathBuf::from)
                 .unwrap_or_default(),
             native: PathBuf::new(),
+            disable_dht: true,
         },
         tokio::runtime::Handle::current(),
     )
@@ -178,6 +179,63 @@ async fn fallback_integrity_and_collisions() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn reject_unexpected_response_and_follow_thunder() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let dir = TempDir::new().unwrap();
+    let e = create(&dir);
+    let url = serve(
+        Router::new()
+            .route(
+                "/broken",
+                get(|| async {
+                    Response::builder()
+                        .status(206)
+                        .header("content-range", "bytes 5-5/15")
+                        .body(Body::from("x"))
+                        .unwrap()
+                }),
+            )
+            .route(
+                "/compressed",
+                get(|| async { ([("content-encoding", "gzip")], "not the original") }),
+            )
+            .route("/sample", get(|| async { "hello world" })),
+    )
+    .await;
+    for path in ["broken", "compressed"] {
+        e.request(json!({"action":"add","url":format!("{url}/{path}")}))
+            .unwrap();
+    }
+    for (i, reason) in ["分段探测", "压缩"].iter().enumerate() {
+        let t = until(&e, i, |x| x["status"] == "failed").await;
+        assert!(t["message"].as_str().unwrap().contains(reason));
+        assert!(t["path"].is_null());
+    }
+    let wrapped = format!("thunder://{}", STANDARD.encode(format!("AA{url}/sampleZZ")));
+    e.request(json!({"action":"add","url":wrapped})).unwrap();
+    let t = until(&e, 2, |x| x["status"] == "done").await;
+    assert_eq!(fs::read_to_string(output(&t)).unwrap(), "hello world");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cloud_sessions_do_not_persist() {
+    let dir = TempDir::new().unwrap();
+    let e = create(&dir);
+    for data in [
+        json!({"action":"add","name":"file","fsid":"1234"}),
+        json!({"action":"add","name":"file","fid":"test_fid"}),
+    ] {
+        e.request(data).unwrap();
+    }
+    for i in 0..2 {
+        until(&e, i, |x| x["status"] == "failed").await;
+    }
+    let saved = fs::read_to_string(dir.path().join("state/queue.json")).unwrap();
+    assert!(saved.contains("baidufs:1234") && saved.contains("quarkfs:test_fid"));
+    assert!(!saved.contains("access_token") && !saved.contains("cookie"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 #[ignore = "Requires bundled media tools and a local test video"]
 async fn local_media() {
     let dir = TempDir::new().unwrap();
@@ -245,7 +303,9 @@ async fn bittorrent_local_peer() {
     )
     .into_bytes();
     torrent.extend(hashes);
-    torrent.extend_from_slice(b"7:privatei1eee");
+    // The seed must be permitted to share metadata. DHT is disabled on both
+    // ends so all peer discovery stays on the loopback tracker.
+    torrent.extend_from_slice(b"ee");
     let path = dir.path().join("test.torrent");
     fs::write(&path, &torrent).unwrap();
     let handle = session
@@ -270,6 +330,20 @@ async fn bittorrent_local_peer() {
     e.request(json!({"action":"localTorrent","path":path,"name":"test.torrent"}))
         .unwrap();
     let t = until(&e, 0, |t| t["status"] == "done").await;
-    session.stop().await;
     assert_eq!(fs::read(output(&t).join("demo.bin")).unwrap(), bytes);
+
+    // A fresh job has to discover the seed and fetch metadata over the wire.
+    let mut magnet = url::Url::parse("magnet:?").unwrap();
+    magnet
+        .query_pairs_mut()
+        .append_pair(
+            "xt",
+            &format!("urn:btih:{}", handle.info_hash().as_string()),
+        )
+        .append_pair("tr", &tracker);
+    e.request(json!({"action":"add","url":magnet.as_str()}))
+        .unwrap();
+    let t = until(&e, 1, |t| t["status"] == "done").await;
+    assert_eq!(fs::read(output(&t).join("demo.bin")).unwrap(), bytes);
+    session.stop().await;
 }

@@ -33,7 +33,7 @@ pub fn request(j: &Job) -> Result<RequestBuilder> {
     }
     Ok(r)
 }
-fn value<'a>(r: &'a Response, name: HeaderName) -> Option<&'a str> {
+fn value(r: &Response, name: HeaderName) -> Option<&str> {
     r.headers().get(name).and_then(|x| x.to_str().ok())
 }
 fn validator(r: &Response) -> Option<String> {
@@ -41,6 +41,13 @@ fn validator(r: &Response) -> Option<String> {
         .filter(|s| !s.starts_with("W/"))
         .or_else(|| value(r, LAST_MODIFIED))
         .map(str::to_owned)
+}
+fn check_encoding(r: &Response) -> Result<()> {
+    ensure!(
+        value(r, CONTENT_ENCODING).is_none_or(|v| v.eq_ignore_ascii_case("identity")),
+        "服务器强制压缩了响应，无法校验文件内容"
+    );
+    Ok(())
 }
 fn range(r: &Response) -> Option<(u64, u64, u64)> {
     let (span, n) = value(r, CONTENT_RANGE)?
@@ -125,6 +132,7 @@ impl Plan {
                     req = req.header(IF_RANGE, tag)
                 }
                 let res = req.send().await?.error_for_status()?;
+                check_encoding(&res)?;
                 ensure!(
                     res.status() == StatusCode::PARTIAL_CONTENT
                         && range(&res) == Some((start, b, self.size)),
@@ -197,10 +205,19 @@ async fn transfer(j: &Job) -> Result<(PathBuf, String)> {
         probe = request(j)?.send().await?;
     }
     let probe = probe.error_for_status()?;
+    check_encoding(&probe)?;
     let mime = value(&probe, CONTENT_TYPE)
         .unwrap_or("")
         .to_ascii_lowercase();
     let suggested = value(&probe, CONTENT_DISPOSITION).and_then(disposition);
+    let cloud = matches!(j.task.source.site.as_str(), "百度网盘 API" | "夸克网盘");
+    ensure!(
+        !cloud
+            || !mime.starts_with("application/json")
+            || suggested.is_some()
+            || j.task.source.name.to_ascii_lowercase().ends_with(".json"),
+        "网盘没有返回文件，请重新连接并检查下载权限"
+    );
     ensure!(
         !mime.starts_with("text/html")
             || suggested.is_some()

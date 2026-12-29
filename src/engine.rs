@@ -23,6 +23,9 @@ pub struct Config {
     pub tools: PathBuf,
     #[serde(default)]
     pub native: PathBuf,
+    /// Useful for tracker-only networks and local integration tests.
+    #[serde(default)]
+    pub disable_dht: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -75,6 +78,8 @@ struct Queue {
 
 pub struct Engine {
     pub config: Config,
+    pub(crate) baidu: Mutex<String>,
+    pub(crate) quark: Mutex<SessionData>,
     queue: Mutex<Queue>,
     pub client: reqwest::Client,
     pub runtime: tokio::runtime::Handle,
@@ -106,6 +111,12 @@ impl Job {
             .await
             .context("无法创建临时目录，请检查存储空间与权限")?;
         match self.task.source.kind {
+            Kind::File if self.task.source.url.starts_with("quarkfs:") => {
+                crate::quark::download(self).await
+            }
+            Kind::File if self.task.source.url.starts_with("baidufs:") => {
+                crate::catalog::download(self).await
+            }
             Kind::File => http::download(self).await,
             Kind::Media => media::download(self).await,
             Kind::Torrent => torrent::download(self).await,
@@ -175,6 +186,8 @@ impl Engine {
             .build()?;
         Ok(Arc::new(Self {
             config,
+            baidu: Mutex::new(String::new()),
+            quark: Mutex::new(SessionData::default()),
             queue: Mutex::new(queue),
             runtime,
             client,
@@ -260,6 +273,19 @@ impl Engine {
     }
     pub fn request(self: &Arc<Self>, v: Value) -> Result<Value> {
         let action = field(&v, "action");
+        if action == "catalog" {
+            return self.runtime.block_on(crate::catalog::query(self, &v));
+        }
+        if action == "disconnect" {
+            self.baidu.lock().unwrap().clear();
+            *self.quark.lock().unwrap() = SessionData::default();
+            if v["forgetSessions"] == true {
+                for task in &mut self.queue.lock().unwrap().tasks {
+                    task.session = SessionData::default();
+                }
+            }
+            return Ok(json!(true));
+        }
         if action == "parse" {
             let mut result = vec![];
             let links = source::extract(field(&v, "text"));
@@ -268,7 +294,9 @@ impl Engine {
                 "未找到有效链接，请粘贴分享文本、网址或磁力链接"
             );
             for s in links {
-                result.push(source::parse(&s, field(&v, "mode"))?)
+                let mut parsed = serde_json::to_value(source::parse(&s, field(&v, "mode"))?)?;
+                parsed["input"] = json!(s);
+                result.push(parsed)
             }
             return Ok(json!(result));
         }
@@ -300,7 +328,23 @@ impl Engine {
             }
             "add" | "localTorrent" => {
                 let id = Uuid::new_v4();
-                let mut src = if action == "localTorrent" {
+                let mut src = if let Some(fid) = v["fid"].as_str() {
+                    ensure!(crate::quark::valid_id(fid), "无效的网盘文件编号");
+                    Source {
+                        url: format!("quarkfs:{fid}"),
+                        name: source::filename(field(&v, "name")),
+                        kind: Kind::File,
+                        site: "夸克网盘".into(),
+                    }
+                } else if let Some(fsid) = v["fsid"].as_str() {
+                    let num = fsid.parse::<u64>().context("网盘文件编号无效")?;
+                    Source {
+                        url: format!("baidufs:{num}"),
+                        name: source::filename(field(&v, "name")),
+                        kind: Kind::File,
+                        site: "百度网盘 API".into(),
+                    }
+                } else if action == "localTorrent" {
                     let p = Path::new(field(&v, "path"));
                     ensure!(
                         p.is_file() && p.metadata()?.len() <= 16 * 1024 * 1024,
@@ -339,7 +383,17 @@ impl Engine {
                             && hash.bytes().all(|b| b.is_ascii_hexdigit()),
                     "仅直链文件支持 64 位 SHA-256 校验值"
                 );
-                let session: SessionData = serde_json::from_value(v.clone())?;
+                let mut session: SessionData = serde_json::from_value(v.clone())?;
+                if matches!(field(&v, "shareSite"), "douyin" | "kuaishou") && src.kind == Kind::File
+                {
+                    src.site = if v["shareSite"] == "douyin" {
+                        "抖音"
+                    } else {
+                        "快手"
+                    }
+                    .into();
+                    session.agent = crate::share::MOBILE_AGENT.to_owned();
+                }
                 let task = Task {
                     id,
                     source: src,

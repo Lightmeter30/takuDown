@@ -114,6 +114,7 @@ pub async fn download(j: &Job) -> Result<PathBuf> {
     let session = Session::new_with_opts(
         j.dir(),
         SessionOptions {
+            disable_dht: j.engine.config.disable_dht,
             disable_dht_persistence: true,
             enable_upnp_port_forwarding: false,
             ..Default::default()

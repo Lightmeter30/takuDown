@@ -1,6 +1,10 @@
+mod catalog;
 mod engine;
 mod http;
+mod kuaishou;
 mod media;
+mod quark;
+mod share;
 mod source;
 mod torrent;
 use anyhow::{Context, Result};
