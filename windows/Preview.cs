@@ -30,11 +30,17 @@ internal sealed partial class MainWindow
                                             "; $('start').click()");
                 await Task.Delay(1200);
                 await Shot("tasks");
-                await ui.ExecuteScriptAsync("browse(" + Native.Json().Serialize(url) + ")");
-                await Task.Delay(2600);
+                var page = new Uri(new Uri(url), "/page").AbsoluteUri;
+                await ui.ExecuteScriptAsync("browse(" + Native.Json().Serialize(page) + ")");
+                await Task.Delay(3200);
                 if (browser != null && !browser.IsDisposed)
                     browser.Close();
                 await Shot("found");
+                // Feed a local two-item catalog to the real album UI in this test build.
+                await ui.ExecuteScriptAsync("catalog({type:'kuaishou',url:" + Native.Json().Serialize(url) + "})");
+                await Shot("album");
+                await ui.ExecuteScriptAsync("$('saveAlbum').click(); $('yes').click()");
+                await Task.Delay(1200);
             }
             await ui.ExecuteScriptAsync("view('all'); theme(true)");
             await Shot("dark");
@@ -45,7 +51,7 @@ internal sealed partial class MainWindow
             File.WriteAllText(Path.Combine(Native.Root, "check.json"),
                               await ui.ExecuteScriptAsync(
                                   "({width:innerWidth,scroll:document.body.scrollWidth,heading:$('title')." +
-                                  "textContent, count:data.tasks.length,found:items.length})"));
+                                  "textContent, count:data.tasks.length,found:items.map(x=>x.tag)})"));
         }
         catch (Exception ex)
         {

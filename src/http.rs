@@ -197,11 +197,23 @@ impl Plan {
 }
 
 async fn transfer(j: &Job) -> Result<(PathBuf, String)> {
-    let mut probe = request(j)?.header(RANGE, "bytes=0-0").send().await?;
-    if matches!(
-        probe.status(),
-        StatusCode::RANGE_NOT_SATISFIABLE | StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN
-    ) {
+    // Some servers return a malformed 206 to any Range request. An explicit
+    // single connection is also the escape hatch for these servers.
+    let ranged = j.task.threads > 1;
+    let req = request(j)?;
+    let mut probe = if ranged {
+        req.header(RANGE, "bytes=0-0")
+    } else {
+        req
+    }
+    .send()
+    .await?;
+    if ranged
+        && matches!(
+            probe.status(),
+            StatusCode::RANGE_NOT_SATISFIABLE | StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN
+        )
+    {
         probe = request(j)?.send().await?;
     }
     let probe = probe.error_for_status()?;
@@ -235,6 +247,13 @@ async fn transfer(j: &Job) -> Result<(PathBuf, String)> {
                 "audio/mp4" => ".m4a",
                 "image/jpeg" => ".jpg",
                 "image/png" => ".png",
+                "image/avif" => ".avif",
+                "image/gif" => ".gif",
+                "image/webp" => ".webp",
+                "image/heic" => ".heic",
+                "image/svg+xml" => ".svg",
+                "audio/ogg" => ".ogg",
+                "audio/flac" => ".flac",
                 "video/webm" => ".webm",
                 "application/pdf" => ".pdf",
                 "application/zip" => ".zip",
@@ -244,6 +263,7 @@ async fn transfer(j: &Job) -> Result<(PathBuf, String)> {
     }
     j.update(|t| t.source.name = name.clone());
     let path = if probe.status() == StatusCode::PARTIAL_CONTENT {
+        ensure!(ranged, "服务器把完整文件请求当成了分片，请检查直链");
         let (a, b, size) = range(&probe).context("服务器未提供有效的 Content-Range")?;
         ensure!(
             a == 0 && b == 0 && size > 0 && size <= i64::MAX as u64,

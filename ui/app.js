@@ -546,6 +546,7 @@ async function catalog(params) {
   $('catalog').hidden = false;
   $('entries').innerHTML = '';
   $('catalogTitle').textContent = '正在读取文件列表…';
+  $('saveAlbum').hidden = true;
   $('pager').hidden = $('up').hidden = true;
   $('closeCatalog').disabled = true;
   try {
@@ -566,6 +567,12 @@ async function catalog(params) {
           ? 'GitHub · ' + result.title
           : result.title;
     $('closeCatalog').textContent = cloud ? '断开连接' : '关闭';
+    const isAlbum = ['douyin', 'kuaishou'].includes(params.type) && result.items.length > 1;
+    $('saveAlbum').hidden = !isAlbum;
+    if (isAlbum) {
+      $('saveAlbum').textContent = '全部下载 (' + result.items.length + ')';
+      $('saveAlbum').disabled = false;
+    }
     $('up').hidden = !cloud || (quark ? !listing.parents.length : listing.dir === '/');
     $('pager').hidden = !cloud || (!listing.offset && result.items.length < 100);
     $('prev').disabled = !listing.offset;
@@ -581,7 +588,7 @@ async function catalog(params) {
             '">' +
             esc(m.name) +
             '</strong><div class="info">' +
-            (m.dir ? '文件夹' : format(m.size)) +
+            (m.dir ? '文件夹' : m.size == null ? '大小未知' : format(m.size)) +
             (m.hash ? ' · SHA-256' : '') +
             '</div></div><div class="actions">' +
             btn('asset', m.dir ? '打开目录' : '下载', m.dir ? 'folder' : 'download', i) +
@@ -651,6 +658,48 @@ function paginate(delta) {
 }
 $('prev').onclick = () => paginate(-100);
 $('next').onclick = () => paginate(100);
+function queueAsset(m, type) {
+  return send('add', {
+    url: m.url,
+    mode: 'file',
+    name: m.name,
+    fsid: m.fsid,
+    fid: m.fid,
+    hash: m.hash,
+    referer: m.referer,
+    shareSite: type,
+    threads: +$('threads').value,
+  });
+}
+$('saveAlbum').onclick = async () => {
+  const album = listing;
+  if (!album || !['douyin', 'kuaishou'].includes(album.type)) return;
+  if (
+    !(await ask(
+      '下载整组资源？',
+      '将按顺序添加 ' + album.items.length + ' 个文件，按设置中的并发数下载。',
+      '加入队列',
+    ))
+  )
+    return;
+  $('saveAlbum').disabled = true;
+  let count = 0,
+    firstError = '';
+  try {
+    for (const item of album.items) {
+      try {
+        await queueAsset(item, album.type);
+        count++;
+      } catch (e) {
+        if (!firstError) firstError = e.message;
+      }
+    }
+    await refresh();
+    toast('已添加 ' + count + ' 个文件' + (firstError ? '。' + firstError : ''));
+  } finally {
+    if (album === listing) $('saveAlbum').disabled = false;
+  }
+};
 $('entries').onclick = async (e) => {
   const b = e.target.closest('button[data-do]');
   if (!b || !listing) return;
@@ -665,17 +714,7 @@ $('entries').onclick = async (e) => {
     });
   }
   if (m.dir) return catalog({ type: 'baidu', dir: m.path });
-  await send('add', {
-    url: m.url,
-    mode: 'file',
-    name: m.name,
-    fsid: m.fsid,
-    fid: m.fid,
-    hash: m.hash,
-    referer: m.referer,
-    shareSite: listing.type,
-    threads: +$('threads').value,
-  });
+  await queueAsset(m, listing.type);
   toast('已添加到下载队列');
   await refresh();
 };

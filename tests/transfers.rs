@@ -68,16 +68,33 @@ fn output(v: &Value) -> PathBuf {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn range_resume_across_restarts() {
+    run_interrupted_transfer(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn changed_validator_discards_previous_fragments() {
+    run_interrupted_transfer(true).await;
+}
+
+async fn run_interrupted_transfer(change_version: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
     let dir = TempDir::new().unwrap();
     let engine = create(&dir);
     let bytes = Bytes::from((0..3_200_000).map(|i| (i % 237) as u8).collect::<Vec<_>>());
     let content = bytes.clone();
+    let updated = Arc::new(AtomicBool::new(false));
+    let server_version = updated.clone();
     let ranges = Arc::new(Mutex::new(Vec::<(usize, usize)>::new()));
     let seen = ranges.clone();
     let app = Router::new().route(
         "/data",
         get(move |headers: HeaderMap| {
-            let bytes = content.clone();
+            let version2 = server_version.load(Ordering::Acquire);
+            let bytes = if change_version && !version2 {
+                Bytes::from(vec![0xED; content.len()])
+            } else {
+                content.clone()
+            };
             let ranges = seen.clone();
             async move {
                 let range = headers["range"]
@@ -99,7 +116,7 @@ async fn range_resume_across_restarts() {
                 });
                 Response::builder()
                     .status(206)
-                    .header("etag", "\"id1\"")
+                    .header("etag", if version2 { "\"id2\"" } else { "\"id1\"" })
                     .header(
                         "content-disposition",
                         "attachment; filename*=UTF-8''%E6%B5%8B%E8%AF%95.bin",
@@ -125,20 +142,55 @@ async fn range_resume_across_restarts() {
         .unwrap()
         .contains("SECRET_X"));
     drop(engine);
+    ranges.lock().unwrap().clear();
+    updated.store(change_version, Ordering::Release);
     let engine = create(&dir);
     assert_eq!(tasks(&engine)[0]["status"], "paused");
     engine.request(json!({"action":"resume","id":id})).unwrap();
     let t = until(&engine, 0, |t| t["status"] == "done").await;
     assert_eq!(t["name"], "测试.bin");
     assert_eq!(fs::read(output(&t)).unwrap(), bytes);
-    assert!(ranges
+    let resumed_at_offset = ranges
         .lock()
         .unwrap()
         .iter()
-        .any(|(a, _)| *a > 0 && *a < 800_000));
+        .any(|(a, _)| *a > 0 && *a < 800_000);
+    assert_eq!(resumed_at_offset, !change_version);
     assert!(!fs::read_to_string(dir.path().join("state/queue.json"))
         .unwrap()
         .contains("/data"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn capture_cookie_stays_at_original_origin() {
+    let dir = TempDir::new().unwrap();
+    let e = create(&dir);
+    let cdn = serve(Router::new().route(
+        "/file",
+        get(|h: HeaderMap| async move {
+            if h.contains_key("cookie") {
+                "unexpected cookie"
+            } else {
+                "clean download"
+            }
+        }),
+    ))
+    .await;
+    let page = serve(Router::new().route(
+        "/jump",
+        get(move |h: HeaderMap| {
+            let cdn = cdn.clone();
+            async move {
+                assert_eq!(h["cookie"], "example=local");
+                axum::response::Redirect::temporary(&format!("{cdn}/file"))
+            }
+        }),
+    ))
+    .await;
+    e.request(json!({"action":"add","url":format!("{page}/jump"),"cookie":"example=local"}))
+        .unwrap();
+    let t = until(&e, 0, |t| t["status"] == "done").await;
+    assert_eq!(fs::read_to_string(output(&t)).unwrap(), "clean download");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -187,7 +239,13 @@ async fn reject_unexpected_response_and_follow_thunder() {
         Router::new()
             .route(
                 "/broken",
-                get(|| async {
+                get(|headers: HeaderMap| async move {
+                    if !headers.contains_key("range") {
+                        return Response::builder()
+                            .header("content-type", "image/webp")
+                            .body(Body::from("fixture"))
+                            .unwrap();
+                    }
                     Response::builder()
                         .status(206)
                         .header("content-range", "bytes 5-5/15")
@@ -215,6 +273,11 @@ async fn reject_unexpected_response_and_follow_thunder() {
     e.request(json!({"action":"add","url":wrapped})).unwrap();
     let t = until(&e, 2, |x| x["status"] == "done").await;
     assert_eq!(fs::read_to_string(output(&t)).unwrap(), "hello world");
+    e.request(json!({"action":"add","url":format!("{url}/broken"),"threads":1}))
+        .unwrap();
+    let t = until(&e, 3, |x| x["status"] == "done").await;
+    assert_eq!(t["name"], "broken.webp");
+    assert_eq!(fs::read_to_string(output(&t)).unwrap(), "fixture");
 }
 
 #[tokio::test(flavor = "multi_thread")]

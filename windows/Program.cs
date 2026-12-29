@@ -211,6 +211,16 @@ internal sealed partial class MainWindow : Form
         switch (action)
         {
         case "catalog":
+#if PREVIEW
+            if ((string)msg["type"] == "kuaishou" && (string)msg["url"] == Environment.GetEnvironmentVariable("TD_TEST_URL"))
+            {
+                var origin = new Uri((string)msg["url"]);
+                return new { title = "测试图集", items = new[] {
+                    new { name = "one.svg", url = new Uri(origin, "/poster").AbsoluteUri },
+                    new { name = "two.svg", url = new Uri(origin, "/poster2").AbsoluteUri }
+                }};
+            }
+#endif
             if ((string)msg["type"] == "quark")
             {
                 var auth = await ui.CoreWebView2.CookieManager.GetCookiesAsync(

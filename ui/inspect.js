@@ -41,6 +41,13 @@
       readSchema(JSON.parse(el.textContent), 0);
     } catch (_) {}
   });
+  // A gallery can use extensionless CDN URLs that Android's request hook
+  // cannot distinguish from scripts. Only consider loaded, full-size images.
+  for (const img of Array.from(document.images).slice(0, 500)) {
+    if (img.complete && img.naturalWidth >= 256 && img.naturalHeight >= 256) {
+      add(img.currentSrc || img.src, 'image/*');
+    }
+  }
   // A site can expose a blob: player while the file is in a media request.
   performance
     .getEntriesByType('resource')
