@@ -134,42 +134,100 @@ function view(key) {
   $('composer').hidden = !['all', 'active'].includes(key);
   $('queue').hidden = key === 'settings' || key === 'capture';
   $('prefs').hidden = key !== 'settings';
-  if (key === 'settings' && !mobile) loadChromeStatus();
   $('sniffer').hidden = key !== 'capture';
   window.scrollTo(0, 0);
   render();
 }
-async function loadChromeStatus() {
-  const panel = $('chromeStatus');
-  panel.hidden = true;
-  const snapshot = await send('chromeStatus');
-  if (!snapshot) return;
-  const text = { signed_in: '已登录', signed_out: '未登录', unknown: '未确认' };
-  const display = (el, status) => {
-    el.dataset.state = status;
-    el.textContent = text[status] || text.unknown;
-  };
-  display($('youtubeStatus'), snapshot.youtube);
-  display($('rednoteStatus'), snapshot.xiaohongshu);
-  $('chromeChecked').textContent = '上次检查于 ' + snapshot.checkedAt + '（本机时间）';
-  panel.hidden = false;
+const chromeNames = { youtube: 'YouTube', xiaohongshu: '小红书' };
+let connections = {};
+function paintConnections(next) {
+  connections = next;
+  for (const [key, name] of Object.entries(chromeNames)) {
+    const state = $(key + 'Status');
+    state.dataset.state = next[key] ? 'enabled' : 'off';
+    state.textContent = next[key] ? '已启用' : '未连接';
+    $(key + 'Connect').textContent = next[key] ? '断开连接' : '连接' + (key === 'youtube' ? ' ' : '') + name;
+    $(key + 'Connect').setAttribute('aria-label', (next[key] ? '断开' : '连接') + name);
+  }
+  showChromeHint();
 }
-$('openYoutube').onclick = () => browse('https://www.youtube.com/');
-$('openRednote').onclick = () => browse('https://www.xiaohongshu.com/');
-$('forgetChrome').onclick = async () => {
-  if (
-    !(await ask(
-      '清除 Chrome 登录状态记录？',
-      '仅删除此设备上的检查结果，不影响两个浏览器中的登录状态。',
-      '清除',
-    ))
-  )
-    return;
-  await send('clearChromeStatus');
-  $('chromeStatus').hidden = true;
-  $('chromeChecked').textContent = $('youtubeStatus').textContent = $('rednoteStatus').textContent = '';
-  toast('已清除 Chrome 登录状态记录');
+async function chromeConnection(key) {
+  if (mobile) return;
+  const name = chromeNames[key],
+    active = connections[key],
+    label = $(key + 'Connect');
+  const yes = await ask(
+    active ? '断开 ' + name + ' 连接？' : '使用 Chrome 中的 ' + name + ' 账号下载？',
+    active
+      ? '相关的 Chrome 任务将暂停。以后自动识别的链接使用普通媒体解析。Chrome 中的账号会保持登录。'
+      : '请先在 Chrome 中打开 ' +
+          name +
+          ' 并登录。应用将通过本机调试连接检查站点，并在你添加作品时使用当前浏览器会话。' +
+          (key === 'youtube' ? '下载会打开临时播放标签页，可能产生观看记录。' : '') +
+          '你可以随时断开连接。',
+    active ? '断开连接' : '连接 Chrome',
+  );
+  if (!yes) return;
+  const feedback = $('chromeFeedback');
+  feedback.hidden = false;
+  feedback.textContent = active ? '正在断开连接…' : '正在连接，请留意 Chrome 中的确认提示…';
+  label.disabled = true;
+  $('chromeHintAction').disabled = true;
+  label.textContent = active ? '正在断开…' : '正在连接…';
+  try {
+    paintConnections(await send('chrome', { op: active ? 'disconnect' : 'connect', site: key }));
+    feedback.textContent = active
+      ? '已断开 ' + name
+      : name + ' 已启用。下次粘贴链接时会自动使用当前 Chrome 会话。';
+    toast(feedback.textContent);
+  } catch (error) {
+    paintConnections(connections);
+    feedback.textContent = error.message;
+    $('chromeHelp').open = true;
+    if (current !== 'settings') view('settings');
+    $('chromePanel').scrollIntoView({ block: 'center' });
+    toast(error.message);
+  } finally {
+    label.disabled = false;
+    $('chromeHintAction').disabled = false;
+  }
+}
+for (const key of Object.keys(chromeNames)) {
+  $(key + 'Connect').onclick = () => chromeConnection(key);
+}
+$('copyChromeSettings').onclick = async () => {
+  await send('copy', { text: 'chrome://inspect/#remote-debugging' });
+  toast('地址已复制，请粘贴到 Chrome 地址栏');
 };
+function showChromeHint() {
+  const hint = $('chromeHint');
+  hint.hidden = true;
+  if (mobile || $('mode').value !== 'auto') return;
+  const values = $('url').value.match(/https?:\/\/[^\s]+/gi) || [];
+  const keys = new Set();
+  for (const value of values.slice(0, 100)) {
+    try {
+      const host = new URL(value).hostname;
+      if (/^(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)$/.test(host))
+        keys.add('youtube');
+      if (/^(?:www\.)?(?:xiaohongshu\.com|xhslink\.com|xhslink\.cn)$/.test(host)) keys.add('xiaohongshu');
+    } catch {}
+  }
+  if (!keys.size) return;
+  const first = Array.from(keys).find((k) => !connections[k]);
+  $('chromeHintText').textContent = first
+    ? '需要登录才能下载 ' + chromeNames[first] + ' 的内容？'
+    : '此任务将使用 Chrome 当前登录的账号。' +
+      (keys.has('youtube') ? 'YouTube 会打开临时播放页，画质跟随播放器。' : '');
+  $('chromeHintAction').textContent = first ? '连接 Chrome' : '管理连接';
+  $('chromeHintAction').onclick = () => {
+    if (first) return chromeConnection(first);
+    view('settings');
+    $('chromePanel').scrollIntoView({ block: 'center' });
+  };
+  hint.hidden = false;
+}
+$('mode').addEventListener('change', showChromeHint);
 document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => view(b.dataset.view)));
 function btn(code, title, key, id) {
   return (
@@ -194,8 +252,13 @@ function task(t) {
   const busy = t.status === 'running' || t.status === 'queued',
     complete = t.status === 'done',
     err = t.status === 'failed';
-  const pct = t.total ? Math.min(100, (t.done / t.total) * 100) : 0;
-  const details = [t.site, format(t.done) + (complete || !t.total ? '' : ' / ' + format(t.total)), t.message];
+  const measured = !!t.total || (busy && Number.isFinite(t.buffered_percent));
+  const pct = t.total ? Math.min(100, (t.done / t.total) * 100) : t.buffered_percent || 0;
+  const details = [
+    t.chrome ? t.site + ' · Chrome' : t.site,
+    format(t.done) + (complete || !t.total ? '' : ' / ' + format(t.total)),
+    t.message,
+  ];
   if (busy && t.rate > 0) details.splice(2, 0, format(t.rate) + '/s');
   let control = complete
     ? btn('reveal', mobile ? '导出到系统下载目录' : '定位文件', mobile ? 'download' : 'folder', t.id)
@@ -204,6 +267,8 @@ function task(t) {
       : t.status === 'stopping'
         ? ''
         : btn('resume', err ? '重试' : '继续', err ? 'retry' : 'play', t.id);
+  if (!mobile && err && !t.chrome && t.kind === 'media' && Object.values(chromeNames).includes(t.site))
+    control += btn('chromeRetry', '通过 Chrome 登录下载', 'globe', t.id);
   if (err && t.kind !== 'torrent' && !['百度网盘 API', '夸克网盘'].includes(t.site))
     control += btn('inspect', '尝试网页嗅探', 'radar', t.id);
   if (!busy && t.status !== 'stopping') control += btn('remove', '移除记录', 'trash', t.id);
@@ -221,7 +286,7 @@ function task(t) {
     '</strong>' +
     (!complete && !err
       ? '<div class="track"><div ' +
-        (t.total ? 'style="width:' + pct + '%"' : 'class="unknown"') +
+        (measured ? 'style="width:' + pct + '%"' : 'class="unknown"') +
         '></div></div>'
       : '') +
     '<div class="info" title="' +
@@ -229,7 +294,7 @@ function task(t) {
     '">' +
     esc(details.join('  ·  ')) +
     '</div></div><div class="state">' +
-    (t.status === 'running' && t.total ? pct.toFixed(1) + '%' : statuses[t.status]) +
+    (t.status === 'running' && measured ? pct.toFixed(1) + '%' : statuses[t.status]) +
     '</div><div class="actions">' +
     control +
     '</div></div>'
@@ -320,6 +385,7 @@ async function refresh() {
   }
 }
 function resize() {
+  showChromeHint();
   const el = $('url');
   el.placeholder = innerWidth < 550 ? '粘贴链接或分享文本' : '粘贴下载链接、磁力链接或分享文本';
   el.style.height = 'auto';
@@ -496,6 +562,25 @@ async function respond(e) {
   const id = b.dataset.id,
     action = b.dataset.do;
   if (action === 'capture') return view('capture');
+  if (action === 'resume' && !mobile) {
+    const task = data.tasks.find((t) => t.id === id);
+    const key = Object.keys(chromeNames).find((k) => chromeNames[k] === task?.site);
+    if (task?.chrome && key && !connections[key]) {
+      await chromeConnection(key);
+      if (!connections[key]) return;
+    }
+  }
+  if (action === 'chromeRetry') {
+    const task = data.tasks.find((t) => t.id === id);
+    const key = Object.keys(chromeNames).find((k) => chromeNames[k] === task?.site);
+    if (!key) return;
+    if (!connections[key]) await chromeConnection(key);
+    if (connections[key]) {
+      await send('resume', { id, useChrome: true });
+      await refresh();
+    }
+    return;
+  }
   if (action === 'inspect') return browse(await send('link', { id }));
   if (action === 'save' || action === 'copy') {
     const m = items[+id];
@@ -775,8 +860,9 @@ $('wipe').onclick = async () => {
   }
   if (
     !(await ask(
-      '清除网站数据？',
-      '浏览器会退出登录并断开网盘。正在传输的请求和未完成的下载链接会保留。',
+      '清除内置浏览器数据？',
+      '内置浏览器会退出登录并断开网盘。正在传输的请求和未完成的下载链接会保留。' +
+        (mobile ? '' : '此操作不影响 Chrome 连接和账号。'),
       '清除',
     ))
   )
@@ -788,7 +874,7 @@ $('wipe').onclick = async () => {
   $('entries').textContent = $('token').value = $('page').value = '';
   $('resources').innerHTML = $('resources')._html = '';
   render();
-  toast('网站数据已清除');
+  toast('内置浏览器数据已清除');
 };
 function theme(dark) {
   document.documentElement.classList.toggle('dark', dark);
@@ -811,6 +897,7 @@ document.addEventListener('keydown', (e) => {
 });
 (async () => {
   const opts = await send('preferences');
+  if (!mobile) paintConnections(await send('chrome', { op: 'get' }));
   theme(opts.dark === 'true');
   $('defaultThreads').value = $('threads').value = opts.threads || '6';
   $('useCookie').checked = opts.cookie !== 'false';

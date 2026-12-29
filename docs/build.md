@@ -8,7 +8,7 @@
 - [Rust stable 与 Cargo](https://rustup.rs/)。推荐 MSVC 工具链，并安装 Visual Studio Build Tools 的「使用 C++ 的桌面开发」和 Windows SDK。也可使用完整的 MinGW-w64 工具链配合 Rust GNU 目标，本项目在 GNU 目标下启用自包含链接。
 - Windows 宿主使用 .NET Framework 4.8 自带的 64 位 C# 编译器及 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。WebView2 SDK 由脚本获取。
 - 构建 Android 还需 JDK 17–21、[Android SDK](https://developer.android.com/tools/sdkmanager)、Platform 36、Build Tools 36.0.0 和 NDK r27c 或兼容版本。设置 `JAVA_HOME`、`ANDROID_HOME` 和 `ANDROID_NDK_HOME`。脚本直接调用 javac、D8、aapt2、zipalign、apksigner，无需 Gradle。
-- 首次运行需要访问 crates.io、NuGet、Maven Central 和 GitHub Releases。媒体工具和 SDK 的归档会缓存在 `.local` 下，后续使用前检查散列。Rust 依赖版本由 `Cargo.lock` 锁定。源码仓库不存储下载组件和签名密钥。
+- 首次运行需要访问 crates.io、NuGet、Maven Central、GitHub Releases、nodejs.org 和 registry.npmjs.org。媒体工具、Chrome 连接组件和 SDK 的归档会缓存在 `.local` 下，后续使用前检查散列。Rust 依赖版本由 `Cargo.lock` 锁定。源码仓库不存储下载组件和签名密钥。
 
 ## 构建应用
 
@@ -20,6 +20,8 @@ pwsh -File ./scripts/windows.ps1
 ```
 
 Windows 输出为 `dist/windows/takuDown.exe` 及相邻依赖。发布或移动时保留整个目录。系统 DLL 以外还需要同目录的 `takudown.dll`、WebView2 SDK 加载器和托管程序集。
+
+Windows 完整版通过 [chrome-bundle.ps1](../scripts/chrome-bundle.ps1) 将 Node.js 和 Chrome DevTools CLI 放到 `tools/chrome`。构建不执行 npm 安装脚本，不修改系统 PATH。只调用 CLI 入口 `chrome-devtools.js`。缺少随包组件时可以使用 PATH 上的兼容 CLI。YouTube 合并和小红书视频校验还需要完整版中的 FFmpeg 和 FFprobe。
 
 ```powershell
 rustup target add aarch64-linux-android x86_64-linux-android
@@ -65,6 +67,8 @@ pwsh -File ./scripts/test.ps1
 
 脚本会打开测试窗口，在单独的 `.local/smoke-*` 目录写入队列、截图和 WebView2 用户数据。内嵌测试只监听回环地址，并在测试结束时关闭。已有最新完整 Windows 构建时可加 `-SkipBuild`。预览程序位于 `.local/preview-bin`，仅供测试，不随发布包分发。
 
+常规测试不会连接真实 Chrome。[页面测试](../tests/chrome-pages.mjs) 使用本地样本，[队列测试](../tests/transfers.rs) 在回环任务占用并发位置时验证授权和脱敏逻辑。手工验证请在设置里选择站点并连接，重启应用后粘贴自己有权保存的链接。确认任务行显示 Chrome，完成后使用 FFprobe 核对轨道和时长。测试下载时断开该站点，应看到任务暂停且其他站点仍然启用。
+
 Android 可以在测试设备中安装相应架构的 APK，通过系统分享菜单传入测试网址。验证分段下载时，使用能返回正确 `Content-Range` 和 `ETag` 的本地文件服务。使用 ADB 的 `reverse` 将设备回环端口映射到本机测试端口，测试完毕后移除对应映射。
 
 ## 代码入口
@@ -75,6 +79,7 @@ Android 可以在测试设备中安装相应架构的 APK，通过系统分享�
 | [src/source.rs](../src/source.rs)、[src/http.rs](../src/http.rs) | 链接路由、文件名处理、分片传输、续传及 SHA-256 |
 | [src/torrent.rs](../src/torrent.rs)、[crates/bt-digest](../crates/bt-digest) | librqbit 集成及基于 ring 的兼容摘要接口 |
 | [src/media.rs](../src/media.rs) | 媒体工具子进程、格式选择、进度与进程组清理 |
+| [src/chrome](../src/chrome)、[windows/chrome](../windows/chrome) | Windows 站点授权、Chrome CLI、笔记解析、临时播放页的媒体分片与音视频校验 |
 | [src/catalog.rs](../src/catalog.rs)、[src/quark.rs](../src/quark.rs) | GitHub Release、百度网盘和夸克网盘目录及下载请求 |
 | [src/share.rs](../src/share.rs)、[src/kuaishou.rs](../src/kuaishou.rs) | 解析公开分享页中提供的作品数据，限制重定向域名和页面大小 |
 | [ui](../ui)、[windows](../windows)、[android](../android) | 内嵌应用界面、独立的网页嗅探窗口与系统集成 |

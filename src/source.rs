@@ -226,7 +226,7 @@ pub fn parse(raw: &str, mode: &str) -> Result<Source> {
     } else if is("douyin.com") || is("iesdouyin.com") {
         kind = Kind::Media;
         "抖音"
-    } else if is("xiaohongshu.com") || is("xhslink.com") {
+    } else if is("xiaohongshu.com") || is("xhslink.com") || is("xhslink.cn") {
         kind = Kind::Media;
         "小红书"
     } else if is("bilibili.com") || is("b23.tv") || is("bilibili.tv") {
@@ -277,6 +277,7 @@ mod tests {
         for (d, kind) in [
             ("v.douyin.com", Kind::Media),
             ("xhslink.com", Kind::Media),
+            ("xhslink.cn", Kind::Media),
             ("b23.tv", Kind::Media),
             ("youtu.be", Kind::Media),
             ("x.com", Kind::Media),

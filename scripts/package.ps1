@@ -1,6 +1,7 @@
 #Requires -Version 7.2
 param([switch]$SkipBuild)
 . "$PSScriptRoot/common.ps1"
+. "$PSScriptRoot/chrome-bundle.ps1"
 if(!$SkipBuild) {
     & "$PSScriptRoot/windows.ps1"
     foreach($abi in 'arm64-v8a','x86_64') { & "$PSScriptRoot/android.ps1" -Abi $abi }
@@ -22,6 +23,7 @@ $files=@(
     'tools/avcodec-62.dll','tools/avdevice-62.dll','tools/avfilter-11.dll','tools/avformat-62.dll',
     'tools/avutil-60.dll','tools/swresample-6.dll','tools/swscale-9.dll'
 )
+$files+=@(Get-ChromeBundleFiles)
 $archive=[IO.Compression.ZipFile]::Open($tmp,[IO.Compression.ZipArchiveMode]::Create)
 try {
     foreach($relative in $files){

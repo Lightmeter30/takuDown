@@ -578,11 +578,49 @@ p {
 .settings h2 {
   margin-bottom: 16px;
 }
-#chromeChecked {
+#chromeIntro {
   margin: -6px 0 14px;
 }
-#chromeStatus .secondary {
+#chromePanel .secondary {
   flex-shrink: 0;
+}
+#chromePanel .connection-foot {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 0;
+}
+#chromeHelp summary,
+#chromeHint button {
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 550;
+}
+#chromeHelp ol {
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.8;
+  margin: 10px 0;
+}
+#chromeFeedback {
+  margin-top: 12px;
+  background: var(--fill);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--ink);
+}
+#chromeHint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+#chromeHint button {
+  flex: none;
 }
 .sign-state {
   display: inline-block;
@@ -594,11 +632,11 @@ p {
   font-size: 12px;
   font-weight: 500;
 }
-.sign-state[data-state='signed_in'] {
+.sign-state[data-state='enabled'] {
   color: #087550;
   background: #e3f8ef;
 }
-.dark .sign-state[data-state='signed_in'] {
+.dark .sign-state[data-state='enabled'] {
   color: #90e6bc;
   background: #183d37;
 }

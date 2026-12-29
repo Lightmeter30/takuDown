@@ -5,6 +5,9 @@
 *.jks
 *.keystore
 chrome-login-status.json
+chrome-sites.json
+chrome-sites.tmp
+session-*.txt
 *.pfx
 *.apk
 *.part

@@ -120,6 +120,9 @@
           <button id="tune"><i data-icon="sliders"></i>高级选项</button>
           <button id="torrent"><i data-icon="plus"></i>导入种子</button>
         </div>
+        <div class="desktop" id="chromeHint" hidden>
+          <span id="chromeHintText"></span><button id="chromeHintAction">连接 Chrome</button>
+        </div>
         <div id="advanced" hidden>
           <label
             >分段连接数<select id="threads">
@@ -250,25 +253,40 @@
             <i data-icon="video"></i>
           </div>
         </div>
-        <div class="panel settings desktop" id="chromeStatus" hidden>
-          <h2>Chrome 登录状态</h2>
-          <p id="chromeChecked"></p>
+        <div class="panel settings desktop" id="chromePanel">
+          <h2>使用 Chrome 登录下载</h2>
+          <p id="chromeIntro">连接后，粘贴作品链接并选择「自动识别」即可使用 Chrome 中当前登录的账号。</p>
           <div>
-            <div>YouTube <b class="sign-state" id="youtubeStatus"></b></div>
-            <button class="secondary" id="openYoutube" aria-label="用内置浏览器打开 YouTube">
-              在应用内打开
-            </button>
+            <div>
+              YouTube <b class="sign-state" id="youtubeStatus">未连接</b>
+              <p>打开临时播放页，保存已缓冲的音视频。可能产生观看记录。</p>
+            </div>
+            <button class="secondary" id="youtubeConnect">连接 YouTube</button>
           </div>
           <div>
-            <div>小红书 <b class="sign-state" id="rednoteStatus"></b></div>
-            <button class="secondary" id="openRednote" aria-label="用内置浏览器打开小红书">
-              在应用内打开
-            </button>
+            <div>
+              小红书 <b class="sign-state" id="xiaohongshuStatus">未连接</b>
+              <p>通过已登录的笔记页获取视频和整组图片。</p>
+            </div>
+            <button class="secondary" id="xiaohongshuConnect">连接小红书</button>
           </div>
-          <div>
-            <p>这里显示上次检查的结果。Chrome 与内置浏览器分别登录，账号和凭据不会同步。</p>
-            <button class="secondary" id="forgetChrome">清除记录</button>
+          <div class="connection-foot">
+            <details id="chromeHelp">
+              <summary>连接帮助</summary>
+              <ol>
+                <li>Windows 完整版已自带连接组件。先在 Chrome 中登录要连接的网站。</li>
+                <li>
+                  在 Chrome 144 或更高版本打开 <code>chrome://inspect/#remote-debugging</code>，允许本机调试。
+                </li>
+                <li>
+                  回到这里点击连接，在 Chrome 里确认允许。调试权限可访问浏览器内容，请只授权可信的应用。
+                </li>
+              </ol>
+              <button class="secondary" id="copyChromeSettings">复制 Chrome 设置地址</button>
+            </details>
+            <p>请保持 Chrome 和对应网站标签页打开。应用只记住你的选择，登录凭据由 Chrome 保管。</p>
           </div>
+          <p id="chromeFeedback" role="status" hidden></p>
         </div>
         <div class="panel settings">
           <h2>浏览器与隐私</h2>

@@ -19,5 +19,6 @@ try {
     Invoke-Checked 'cargo' @('fmt','--all','--','--check')
     Invoke-Checked 'cargo' @('clippy','--locked','--all-targets','--release','--','-D','warnings')
     Invoke-Checked 'cargo' @('test','--release','--locked','--','--include-ignored')
+    Invoke-Checked "$env:TD_TOOLS/chrome/node.exe" @("$Root/tests/chrome-pages.mjs")
     Invoke-Checked 'python' @("$PSScriptRoot/smoke.py")
 } finally { Pop-Location }

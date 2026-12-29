@@ -66,6 +66,70 @@ fn output(v: &Value) -> PathBuf {
     v["path"].as_str().unwrap().into()
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn chrome_permissions_queue_and_redaction() {
+    let dir = TempDir::new().unwrap();
+    let state = dir.path().join("state");
+    fs::create_dir_all(&state).unwrap();
+    // Old observations alone must never authorize a browser connection.
+    fs::write(
+        state.join("chrome-login-status.json"),
+        br#"{"youtube":"signed_in"}"#,
+    )
+    .unwrap();
+    let status = json!({"action":"chrome","op":"get"});
+    assert_eq!(
+        create(&dir).request(status.clone()).unwrap()["youtube"],
+        false
+    );
+    fs::write(
+        state.join("chrome-sites.json"),
+        br#"{"youtube":true,"xiaohongshu":true}"#,
+    )
+    .unwrap();
+    let e = create(&dir);
+    e.request(json!({"action":"settings","limit":1})).unwrap();
+    // Occupy the one slot with a loopback request. No real browser is used.
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/blocking", socket.local_addr().unwrap());
+    e.request(json!({"action":"add","url":url})).unwrap();
+    let link =
+        "https://www.xiaohongshu.com/explore/0123456789abcdef01234567?xsec_token=SENSITIVE_TEST";
+    e.request(json!({"action":"add","url":link,"mode":"auto"}))
+        .unwrap();
+    e.request(json!({"action":"add","url":"https://youtu.be/ABCDEFGHIJK?si=PRIVATE_TEST"}))
+        .unwrap();
+    let old = e
+        .request(json!({"action":"add","url":"https://youtu.be/ABCDEFGHIJL","mode":"media"}))
+        .unwrap();
+    let rows = tasks(&e);
+    assert_eq!(rows[1]["chrome"], true);
+    assert_eq!(rows[2]["chrome"], true);
+    assert_eq!(rows[3]["chrome"], false);
+    e.request(json!({"action":"pause","id":old})).unwrap();
+    e.request(json!({"action":"resume","id":old,"useChrome":true}))
+        .unwrap();
+    assert_eq!(tasks(&e)[3]["chrome"], true);
+    e.request(json!({"action":"chrome","op":"disconnect","site":"youtube"}))
+        .unwrap();
+    let rows = tasks(&e);
+    assert_eq!(rows[1]["status"], "queued");
+    assert_eq!(rows[2]["status"], "paused");
+    assert_eq!(rows[3]["status"], "paused");
+    let disk = fs::read_to_string(state.join("queue.json")).unwrap();
+    for secret in ["SENSITIVE_TEST", "PRIVATE_TEST", "xsec_token"] {
+        assert!(!disk.contains(secret));
+    }
+    assert!(disk.contains("watch?v=ABCDEFGHIJK"));
+    let restored = create(&dir);
+    assert_eq!(
+        restored.request(status).unwrap(),
+        json!({"youtube":false,"xiaohongshu":true})
+    );
+    e.request(json!({"action":"pauseAll"})).unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn range_resume_across_restarts() {
     run_interrupted_transfer(false).await;

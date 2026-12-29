@@ -1,4 +1,6 @@
 mod catalog;
+#[cfg(windows)]
+mod chrome;
 mod engine;
 mod http;
 mod kuaishou;

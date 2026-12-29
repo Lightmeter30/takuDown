@@ -21,19 +21,24 @@ internal sealed partial class MainWindow
             await Shot("start");
             await ui.ExecuteScriptAsync("view('settings')");
             await Shot("settings");
-            if (Environment.GetEnvironmentVariable("TD_STATUS_TEST") == "1" &&
+            if (Environment.GetEnvironmentVariable("TD_CONNECTION_TEST") == "1" &&
                 Path.GetFileName(Native.Root).StartsWith("smoke-", StringComparison.Ordinal))
             {
-                await ui.ExecuteScriptAsync("$('chromeStatus').scrollIntoView({block:'center'})");
-                await Shot("chrome-status");
+                await ui.ExecuteScriptAsync("$('chromePanel').scrollIntoView({block:'center'})");
+                await Shot("chrome-connection");
+                await ui.ExecuteScriptAsync("$('chromeHelp').open=true;$('chromePanel').scrollIntoView({block:'center'})");
+                await Shot("chrome-help");
+                await ui.ExecuteScriptAsync("view('all'); $('url').value='https://youtu.be/abcdefghijk'; resize()");
+                await Shot("chrome-hint");
                 File.WriteAllText(Path.Combine(Native.Root, "indicators.json"),
                                   await ui.ExecuteScriptAsync(
-                                      "({visible:!$('chromeStatus').hidden, youtube:$('youtubeStatus').textContent," +
-                                      "xiaohongshu:$('rednoteStatus').textContent})"));
-                await ui.ExecuteScriptAsync("$('forgetChrome').click(); $('yes').click()");
+                                      "({youtube:$('youtubeStatus').textContent, xiaohongshu:$('xiaohongshuStatus').textContent," +
+                                      "hint:$('chromeHint').hidden ? null : $('chromeHintAction').textContent})"));
+                await ui.ExecuteScriptAsync("$('chromeHintAction').click(); $('youtubeConnect').click(); $('yes').click()");
                 await Task.Delay(350);
-                if (await ui.ExecuteScriptAsync("$('chromeStatus').hidden") != "true")
-                    throw new InvalidOperationException("Clearing the test profile did not hide its status");
+                if (await ui.ExecuteScriptAsync("$('youtubeStatus').textContent==='未连接'&&$('chromeHintAction').textContent==='连接 Chrome'") != "true")
+                    throw new InvalidOperationException("Disconnecting did not update the saved setting");
+                await ui.ExecuteScriptAsync("$('url').value='';resize()");
             }
             await ui.ExecuteScriptAsync("view('capture')");
             await Shot("sniffer");

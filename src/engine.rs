@@ -54,6 +54,12 @@ pub struct Task {
     pub hash: String,
     pub custom: bool,
     pub folder: PathBuf,
+    #[cfg(windows)]
+    #[serde(default)]
+    pub chrome: bool,
+    #[cfg(windows)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffered_percent: Option<f64>,
     #[serde(skip)]
     pub session: SessionData,
 }
@@ -78,6 +84,8 @@ struct Queue {
 
 pub struct Engine {
     pub config: Config,
+    #[cfg(windows)]
+    pub(crate) chrome: crate::chrome::Connections,
     pub(crate) baidu: Mutex<String>,
     pub(crate) quark: Mutex<SessionData>,
     queue: Mutex<Queue>,
@@ -118,6 +126,8 @@ impl Job {
                 crate::catalog::download(self).await
             }
             Kind::File => http::download(self).await,
+            #[cfg(windows)]
+            Kind::Media if self.task.chrome => crate::chrome::download(self).await,
             Kind::Media => media::download(self).await,
             Kind::Torrent => torrent::download(self).await,
             Kind::Browser => bail!("请在嗅探窗口中选择资源"),
@@ -185,6 +195,8 @@ impl Engine {
             .read_timeout(Duration::from_secs(45))
             .build()?;
         Ok(Arc::new(Self {
+            #[cfg(windows)]
+            chrome: crate::chrome::Connections::new(&config.state),
             config,
             baidu: Mutex::new(String::new()),
             quark: Mutex::new(SessionData::default()),
@@ -200,6 +212,13 @@ impl Engine {
             for t in disk["tasks"].as_array_mut().unwrap() {
                 if t["status"] == "done" {
                     t["url"] = json!("")
+                }
+                #[cfg(windows)]
+                if t["chrome"] == true {
+                    t.as_object_mut().unwrap().remove("buffered_percent");
+                    t["url"] = json!(crate::chrome::input::persisted(
+                        t["url"].as_str().unwrap_or_default()
+                    ));
                 }
             }
             fs::write(&p, serde_json::to_vec(&disk)?)?;
@@ -273,6 +292,41 @@ impl Engine {
     }
     pub fn request(self: &Arc<Self>, v: Value) -> Result<Value> {
         let action = field(&v, "action");
+        #[cfg(windows)]
+        if action == "chrome" {
+            use crate::chrome::Site;
+            let op = field(&v, "op");
+            if op == "get" {
+                return Ok(json!(self.chrome.get()));
+            }
+            let site = Site::key(field(&v, "site"))?;
+            if op == "connect" {
+                self.runtime.block_on(crate::chrome::verify(
+                    site,
+                    &self.config.tools,
+                    self.chrome.get(),
+                ))?;
+                return Ok(json!(self.chrome.set(site, true)?));
+            }
+            ensure!(op == "disconnect", "未知的 Chrome 操作");
+            let mut q = self.queue.lock().unwrap();
+            let access = self.chrome.set(site, false)?;
+            let Queue { running, tasks, .. } = &mut *q;
+            for t in tasks
+                .iter_mut()
+                .filter(|t| t.chrome && Site::from_source(&t.source) == Some(site))
+            {
+                if let Some(cancel) = running.get(&t.id) {
+                    t.status = Status::Stopping;
+                    cancel.cancel();
+                } else if t.status == Status::Queued {
+                    t.status = Status::Paused;
+                    t.message = "已断开 Chrome 连接".into();
+                }
+            }
+            self.schedule(&mut q);
+            return Ok(json!(access));
+        }
         if action == "catalog" {
             return self.runtime.block_on(crate::catalog::query(self, &v));
         }
@@ -394,8 +448,16 @@ impl Engine {
                     .into();
                     session.agent = crate::share::MOBILE_AGENT.to_owned();
                 }
+                #[cfg(windows)]
+                let chrome =
+                    self.chrome
+                        .route(&src, field(&v, "mode"), v.get("session").is_some())?;
                 let task = Task {
                     id,
+                    #[cfg(windows)]
+                    chrome,
+                    #[cfg(windows)]
+                    buffered_percent: None,
                     source: src,
                     status: Status::Queued,
                     done: 0,
@@ -448,6 +510,15 @@ impl Engine {
                                 }
                             }
                             _ if t.status == Status::Paused || t.status == Status::Failed => {
+                                #[cfg(windows)]
+                                if action == "resume" && v["useChrome"] == true {
+                                    ensure!(
+                                        self.chrome.route(&t.source, "auto", false)?,
+                                        "请先在设置中连接对应网站"
+                                    );
+                                    t.chrome = true;
+                                    t.session = SessionData::default();
+                                }
                                 t.status = Status::Queued;
                                 t.message = "等待空闲位置".into()
                             }

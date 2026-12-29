@@ -72,6 +72,7 @@ internal static class Native
 #if PREVIEW
         Root = Path.GetFullPath(Environment.GetEnvironmentVariable("TD_PREVIEW_DIR"));
         DownloadDir = Path.Combine(Root, "Downloads");
+        Tools = Environment.GetEnvironmentVariable("TD_TOOLS") ?? Tools;
 #endif
         bool first;
         using (var single = new Mutex(true, @"Local\takuDown-" + Root.GetHashCode(), out first))
@@ -231,11 +232,9 @@ internal sealed partial class MainWindow : Form
             return await Task.Run(() => Native.Call(msg));
         case "preferences":
             return prefs;
-        case "chromeStatus":
-            return ChromeStatus.Read();
-        case "clearChromeStatus":
-            ChromeStatus.Clear();
-            return true;
+        case "chrome":
+            // Chrome interaction must stay off the WinForms message loop.
+            return await Task.Run(() => Native.Call(msg));
         case "preference":
             prefs[(string)msg["key"]] = msg["value"];
             File.WriteAllText(prefFile, Native.Json().Serialize(prefs));
