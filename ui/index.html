@@ -1,112 +1,352 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>takuDown</title>
-<link rel="icon" href="data:,">
-<style>/* STYLE */</style>
-</head>
-<body>
-<aside>
-<div class="brand"><svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#345DF5"/><path d="M9 15L20 24L31 15" fill="none" stroke="#8FE7FF" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 9V25M9 22L20 31L31 22" fill="none" stroke="white" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round"/></svg>takuDown</div>
-<nav>
-<button data-view="all" class="selected"><i data-icon="inbox"></i>全部任务<b id="count-all">0</b></button>
-<button data-view="active"><i data-icon="download"></i>下载中<b id="count-active">0</b></button>
-<button data-view="done"><i data-icon="check"></i>已完成<b id="count-done">0</b></button>
-<hr>
-<button data-view="capture"><i data-icon="radar"></i>资源嗅探<b id="count-capture" hidden>0</b></button>
-<button data-view="settings"><i data-icon="settings"></i>设置</button>
-</nav>
-<div class="meter"><span><i data-icon="pulse"></i>实时下载速度</span><strong id="speed">0 B/s</strong><svg viewBox="0 0 170 44" preserveAspectRatio="none"><defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#4a70fa" stop-opacity=".25"/><stop offset="1" stop-color="#4a70fa" stop-opacity=".02"/></linearGradient></defs><path id="area" fill="url(#fade)"/><path id="chart" fill="none" stroke="#527aff" stroke-width="2"/></svg></div>
-<div class="version">takuDown · v0.1.0</div>
-</aside>
-<main>
-<header><div><h1 id="title">全部任务</h1><span id="mobileSpeed">0 B/s</span></div>
-<div class="toolbar">
-<label class="search"><i data-icon="search"></i><input type="search" id="query" placeholder="搜索任务" aria-label="搜索任务"></label>
-<button class="square desktop" id="folder" title="打开下载目录" aria-label="打开下载目录"><i data-icon="folder"></i></button>
-<button class="square" id="theme" title="切换外观" aria-label="切换外观"><i data-icon="moon"></i></button>
-</div></header>
-<div id="warning" hidden></div>
-<section id="composer" class="panel">
-<div class="inputrow"><i data-icon="link"></i><textarea rows="1" id="url" placeholder="粘贴下载链接、磁力链接或分享文本" aria-label="下载地址" spellcheck="false"></textarea><button id="paste" class="square" aria-label="粘贴" title="从剪贴板粘贴"><i data-icon="clipboard"></i></button><button id="start" class="primary"><i data-icon="download"></i><span>开始下载</span></button></div>
-<div class="options">
-<label><i data-icon="magic"></i><select id="mode" aria-label="下载方式"><option value="auto">自动识别</option><option value="file">文件直链</option><option value="media">媒体解析</option><option value="browser">网页嗅探</option><option value="torrent">在线种子</option></select></label>
-<label><i data-icon="video"></i><select id="quality" aria-label="画质"><option value="best">最佳画质</option><option value="1080">最高 1080p</option><option value="720">最高 720p</option><option value="audio">仅音频</option></select></label>
-<button id="tune"><i data-icon="sliders"></i>高级选项</button>
-<button id="torrent"><i data-icon="plus"></i>导入种子</button>
-</div>
-<div id="advanced" hidden>
-<label>分段连接数<select id="threads"><option>1</option><option>2</option><option>4</option><option selected>6</option><option>8</option><option>12</option><option>16</option></select></label>
-<label>文件名<input id="name" placeholder="仅文件直链，可选"></label>
-<label>SHA-256<input id="hash" placeholder="仅文件直链，可选" spellcheck="false"></label>
-</div>
-</section>
-<section id="queue">
-<div class="sub"><h2>任务列表 <small id="n">0</small></h2><div class="commands"><button id="batch"><i data-icon="pause"></i>全部暂停</button><button id="clear"><i data-icon="trash"></i>清除已完成</button></div></div>
-<div id="tasks"></div>
-</section>
-<section id="sniffer" hidden>
-<div class="panel">
-<div class="inputrow"><i data-icon="globe"></i><input id="page" placeholder="网页地址或分享文本" aria-label="网页地址"><button id="browse" class="primary"><i data-icon="radar"></i>打开网页</button></div>
-<p>在内置浏览器中播放媒体或点击网页下载按钮，然后返回选择资源。仅使用你有权下载的内容。</p>
-<div id="sites"></div>
-<div class="integrations">
-<button id="github">读取 GitHub Release 附件</button>
-<button id="quark">夸克 · 我的文件</button>
-<button id="baidu">连接百度网盘 API</button>
-</div>
-<div id="authorization" hidden>
-<p>使用百度网盘开放平台签发的 Access Token。只读取授权目录和下载选中的文件，令牌仅保留在当前进程中。</p>
-<div class="inputrow"><input id="token" type="password" autocomplete="off" placeholder="Access Token" aria-label="百度网盘令牌"><button id="connect" class="primary">读取目录</button></div>
-</div>
-</div>
-<section id="catalog" hidden>
-<div class="sub"><h2 id="catalogTitle"></h2><div class="commands"><button id="up">上一级</button><button id="closeCatalog">关闭</button></div></div>
-<div id="entries"></div>
-<div class="commands" id="pager"><button id="prev">上一页</button><button id="next">下一页</button></div>
-</section>
-<div class="sub"><h2>发现的资源 <small id="foundN">0</small></h2><div class="commands"><select aria-label="资源类型" id="filter"><option>全部类型</option><option>视频</option><option>音频</option><option>图片</option><option>清单</option><option>文件</option><option>网页</option></select><button id="reset"><i data-icon="trash"></i>清空</button></div></div>
-<div id="resources"></div>
-</section>
-<section id="prefs" hidden>
-<div class="panel settings">
-<h2>下载偏好</h2>
-<div><div>同时运行的任务数<p>其余任务会自动排队</p></div><select id="limit" aria-label="同时运行的任务数"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></div>
-<div><div>默认分段连接数<p>仅在服务器支持分段时生效</p></div><select id="defaultThreads" aria-label="默认分段连接数"></select></div>
-<div><div>下载位置<p id="path"></p><p class="android">卸载前请将完成的任务导出到系统「下载」目录。</p></div><button class="secondary desktop" id="choose">更改</button></div>
-<div><div>媒体工具<p id="mediaState"></p></div><i data-icon="video"></i></div>
-</div>
-<div class="panel settings">
-<h2>浏览器与隐私</h2>
-<div><div>下载时使用内置浏览器登录状态<p>仅为你确认的嗅探资源附带对应网址的 Cookie。任务记录不保存 Cookie。</p></div><input type="checkbox" id="useCookie" aria-label="使用浏览器登录状态" checked></div>
-<div><div>网站数据<p>清除内置浏览器的登录状态和缓存</p></div><button class="secondary" id="wipe">清除</button></div>
-<p>未完成的链接保存在本机，以便恢复下载。BT 任务会向其他节点公开网络地址，下载期间可能上传分片，完成后停止做种。</p>
-</div>
-<div class="panel settings"><h2>关于 takuDown</h2><p>v0.1.0 · Rust / GPL-3.0-or-later</p><p>媒体解析使用 yt-dlp 和 FFmpeg。受站点登录、地区或下载权限限制的资源可能不可用。暂不支持 DRM 加密内容。</p></div>
-</section>
-</main>
-<div id="toast" role="status" hidden></div>
-<div id="modal" hidden><div class="panel dialog" role="dialog" aria-modal="true" aria-labelledby="question"><h2 id="question"></h2><p id="explain"></p><div class="commands"><button id="no" class="secondary">取消</button><button id="yes" class="primary">确认</button></div></div></div>
-<template id="emptyArt">
-<svg viewBox="0 0 206 126" width="206" height="126" fill="none" aria-hidden="true">
-<defs><linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#e4edff"/><stop offset="1" stop-color="#c2d5ff"/></linearGradient><linearGradient id="paper" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#719aff"/><stop offset="1" stop-color="#315bf6"/></linearGradient></defs>
-<ellipse cx="104" cy="109" rx="75" ry="8" fill="#718fff" opacity=".09"/>
-<path d="M25 82C-4 37 83 15 155 26C220 36 187 97 126 103" stroke="#8faaf7" stroke-dasharray="3 5"/>
-<path d="M44 76L61 48Q63 44 69 44H130Q136 44 139 49L158 76V97H44Z" fill="#adc6ff" stroke="#86a8fa" stroke-width="1.6"/>
-<path d="M54 76L66 54H132L146 76Z" fill="#6084e4"/>
-<g transform="rotate(-11 100 60)">
-<rect x="72" y="26" width="57" height="62" rx="6" fill="white" stroke="#a3bdff" stroke-width="1.8"/>
-<path d="M83 40H111M83 49H117M83 58H103" stroke="#d4e2ff" stroke-width="4" stroke-linecap="round"/>
-</g>
-<path d="M44 74H76Q81 74 83 79Q85 86 91 86H111Q118 86 120 79Q121 74 126 74H158V99Q158 108 149 108H53Q44 108 44 99Z" fill="url(#front)" stroke="#86a8fa" stroke-width="1.6"/>
-<path d="M103 34L160 8L145 56L128 42L120 51L118 38Z" fill="url(#paper)" stroke="#4266f5" stroke-width="1.5" stroke-linejoin="round"/>
-<path d="M119 38L155 12L128 42L120 51Z" fill="#afccff"/>
-<path d="M34 38H44M39 33V43M170 72H178M174 68V76" stroke="#79a4ff" stroke-width="2" stroke-linecap="round"/>
-<circle cx="62" cy="15" r="3.5" fill="#ffd475"/><circle cx="183" cy="46" r="3" fill="#99dddc"/>
-</svg>
-</template>
-<script>/* SCRIPT */</script>
-</body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>takuDown</title>
+    <link rel="icon" href="data:," />
+    <style>
+      /* STYLE */
+    </style>
+  </head>
+  <body>
+    <aside>
+      <div class="brand">
+        <svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
+          <rect width="40" height="40" rx="12" fill="#345DF5" />
+          <path
+            d="M9 15L20 24L31 15"
+            fill="none"
+            stroke="#8FE7FF"
+            stroke-width="4.3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M20 9V25M9 22L20 31L31 22"
+            fill="none"
+            stroke="white"
+            stroke-width="4.3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          /></svg
+        >takuDown
+      </div>
+      <nav>
+        <button data-view="all" class="selected">
+          <i data-icon="inbox"></i>全部任务<b id="count-all">0</b>
+        </button>
+        <button data-view="active"><i data-icon="download"></i>下载中<b id="count-active">0</b></button>
+        <button data-view="done"><i data-icon="check"></i>已完成<b id="count-done">0</b></button>
+        <hr />
+        <button data-view="capture">
+          <i data-icon="radar"></i>资源嗅探<b id="count-capture" hidden>0</b>
+        </button>
+        <button data-view="settings"><i data-icon="settings"></i>设置</button>
+      </nav>
+      <div class="meter">
+        <span><i data-icon="pulse"></i>实时下载速度</span><strong id="speed">0 B/s</strong
+        ><svg viewBox="0 0 170 44" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="fade" x1="0" x2="0" y1="0" y2="1">
+              <stop stop-color="#4a70fa" stop-opacity=".25" />
+              <stop offset="1" stop-color="#4a70fa" stop-opacity=".02" />
+            </linearGradient>
+          </defs>
+          <path id="area" fill="url(#fade)" />
+          <path id="chart" fill="none" stroke="#527aff" stroke-width="2" />
+        </svg>
+      </div>
+      <div class="version">takuDown · v0.1.0</div>
+    </aside>
+    <main>
+      <header>
+        <div>
+          <h1 id="title">全部任务</h1>
+          <span id="mobileSpeed">0 B/s</span>
+        </div>
+        <div class="toolbar">
+          <label class="search"
+            ><i data-icon="search"></i
+            ><input type="search" id="query" placeholder="搜索任务" aria-label="搜索任务"
+          /></label>
+          <button class="square desktop" id="folder" title="打开下载目录" aria-label="打开下载目录">
+            <i data-icon="folder"></i>
+          </button>
+          <button class="square" id="theme" title="切换外观" aria-label="切换外观">
+            <i data-icon="moon"></i>
+          </button>
+        </div>
+      </header>
+      <div id="warning" hidden></div>
+      <section id="composer" class="panel">
+        <div class="inputrow">
+          <i data-icon="link"></i
+          ><textarea
+            rows="1"
+            id="url"
+            placeholder="粘贴下载链接、磁力链接或分享文本"
+            aria-label="下载地址"
+            spellcheck="false"
+          ></textarea
+          ><button id="paste" class="square" aria-label="粘贴" title="从剪贴板粘贴">
+            <i data-icon="clipboard"></i></button
+          ><button id="start" class="primary"><i data-icon="download"></i><span>开始下载</span></button>
+        </div>
+        <div class="options">
+          <label
+            ><i data-icon="magic"></i
+            ><select id="mode" aria-label="下载方式">
+              <option value="auto">自动识别</option>
+              <option value="file">文件直链</option>
+              <option value="media">媒体解析</option>
+              <option value="browser">网页嗅探</option>
+              <option value="torrent">在线种子</option>
+            </select></label
+          >
+          <label
+            ><i data-icon="video"></i
+            ><select id="quality" aria-label="画质">
+              <option value="best">最佳画质</option>
+              <option value="1080">最高 1080p</option>
+              <option value="720">最高 720p</option>
+              <option value="audio">仅音频</option>
+            </select></label
+          >
+          <button id="tune"><i data-icon="sliders"></i>高级选项</button>
+          <button id="torrent"><i data-icon="plus"></i>导入种子</button>
+        </div>
+        <div id="advanced" hidden>
+          <label
+            >分段连接数<select id="threads">
+              <option>1</option>
+              <option>2</option>
+              <option>4</option>
+              <option selected>6</option>
+              <option>8</option>
+              <option>12</option>
+              <option>16</option>
+            </select></label
+          >
+          <label>文件名<input id="name" placeholder="仅文件直链，可选" /></label>
+          <label>SHA-256<input id="hash" placeholder="仅文件直链，可选" spellcheck="false" /></label>
+        </div>
+      </section>
+      <section id="queue">
+        <div class="sub">
+          <h2>任务列表 <small id="n">0</small></h2>
+          <div class="commands">
+            <button id="batch"><i data-icon="pause"></i>全部暂停</button
+            ><button id="clear"><i data-icon="trash"></i>清除已完成</button>
+          </div>
+        </div>
+        <div id="tasks"></div>
+      </section>
+      <section id="sniffer" hidden>
+        <div class="panel">
+          <div class="inputrow">
+            <i data-icon="globe"></i
+            ><input id="page" placeholder="网页地址或分享文本" aria-label="网页地址" /><button
+              id="browse"
+              class="primary"
+            >
+              <i data-icon="radar"></i>打开网页
+            </button>
+          </div>
+          <p>在内置浏览器中播放媒体或点击网页下载按钮，然后返回选择资源。仅使用你有权下载的内容。</p>
+          <div id="sites"></div>
+          <div class="integrations">
+            <button id="github">读取 GitHub Release 附件</button>
+            <button id="quark">夸克 · 我的文件</button>
+            <button id="baidu">连接百度网盘 API</button>
+          </div>
+          <div id="authorization" hidden>
+            <p>
+              使用百度网盘开放平台签发的 Access
+              Token。只读取授权目录和下载选中的文件，令牌仅保留在当前进程中。
+            </p>
+            <div class="inputrow">
+              <input
+                id="token"
+                type="password"
+                autocomplete="off"
+                placeholder="Access Token"
+                aria-label="百度网盘令牌"
+              /><button id="connect" class="primary">读取目录</button>
+            </div>
+          </div>
+        </div>
+        <section id="catalog" hidden>
+          <div class="sub">
+            <h2 id="catalogTitle"></h2>
+            <div class="commands"><button id="up">上一级</button><button id="closeCatalog">关闭</button></div>
+          </div>
+          <div id="entries"></div>
+          <div class="commands" id="pager">
+            <button id="prev">上一页</button><button id="next">下一页</button>
+          </div>
+        </section>
+        <div class="sub">
+          <h2>发现的资源 <small id="foundN">0</small></h2>
+          <div class="commands">
+            <select aria-label="资源类型" id="filter">
+              <option>全部类型</option>
+              <option>视频</option>
+              <option>音频</option>
+              <option>图片</option>
+              <option>清单</option>
+              <option>文件</option>
+              <option>网页</option></select
+            ><button id="reset"><i data-icon="trash"></i>清空</button>
+          </div>
+        </div>
+        <div id="resources"></div>
+      </section>
+      <section id="prefs" hidden>
+        <div class="panel settings">
+          <h2>下载偏好</h2>
+          <div>
+            <div>
+              同时运行的任务数
+              <p>其余任务会自动排队</p>
+            </div>
+            <select id="limit" aria-label="同时运行的任务数">
+              <option>1</option>
+              <option>2</option>
+              <option>3</option>
+              <option>4</option>
+              <option>5</option>
+              <option>6</option>
+            </select>
+          </div>
+          <div>
+            <div>
+              默认分段连接数
+              <p>仅在服务器支持分段时生效</p>
+            </div>
+            <select id="defaultThreads" aria-label="默认分段连接数"></select>
+          </div>
+          <div>
+            <div>
+              下载位置
+              <p id="path"></p>
+              <p class="android">卸载前请将完成的任务导出到系统「下载」目录。</p>
+            </div>
+            <button class="secondary desktop" id="choose">更改</button>
+          </div>
+          <div>
+            <div>
+              媒体工具
+              <p id="mediaState"></p>
+            </div>
+            <i data-icon="video"></i>
+          </div>
+        </div>
+        <div class="panel settings">
+          <h2>浏览器与隐私</h2>
+          <div>
+            <div>
+              下载时使用内置浏览器登录状态
+              <p>仅为你确认的嗅探资源附带对应网址的 Cookie。任务记录不保存 Cookie。</p>
+            </div>
+            <input type="checkbox" id="useCookie" aria-label="使用浏览器登录状态" checked />
+          </div>
+          <div>
+            <div>
+              网站数据
+              <p>清除内置浏览器的登录状态和缓存</p>
+            </div>
+            <button class="secondary" id="wipe">清除</button>
+          </div>
+          <p>
+            未完成的链接保存在本机，以便恢复下载。BT
+            任务会向其他节点公开网络地址，下载期间可能上传分片，完成后停止做种。
+          </p>
+        </div>
+        <div class="panel settings">
+          <h2>关于 takuDown</h2>
+          <p>v0.1.0 · Rust / GPL-3.0-or-later</p>
+          <p>
+            媒体解析使用 yt-dlp 和 FFmpeg。受站点登录、地区或下载权限限制的资源可能不可用。暂不支持 DRM
+            加密内容。
+          </p>
+        </div>
+      </section>
+    </main>
+    <div id="toast" role="status" hidden></div>
+    <div id="modal" hidden>
+      <div class="panel dialog" role="dialog" aria-modal="true" aria-labelledby="question">
+        <h2 id="question"></h2>
+        <p id="explain"></p>
+        <div class="commands">
+          <button id="no" class="secondary">取消</button><button id="yes" class="primary">确认</button>
+        </div>
+      </div>
+    </div>
+    <template id="emptyArt">
+      <svg viewBox="0 0 206 126" width="206" height="126" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+            <stop stop-color="#e4edff" />
+            <stop offset="1" stop-color="#c2d5ff" />
+          </linearGradient>
+          <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#719aff" />
+            <stop offset="1" stop-color="#315bf6" />
+          </linearGradient>
+        </defs>
+        <ellipse cx="104" cy="109" rx="75" ry="8" fill="#718fff" opacity=".09" />
+        <path d="M25 82C-4 37 83 15 155 26C220 36 187 97 126 103" stroke="#8faaf7" stroke-dasharray="3 5" />
+        <path
+          d="M44 76L61 48Q63 44 69 44H130Q136 44 139 49L158 76V97H44Z"
+          fill="#adc6ff"
+          stroke="#86a8fa"
+          stroke-width="1.6"
+        />
+        <path d="M54 76L66 54H132L146 76Z" fill="#6084e4" />
+        <g transform="rotate(-11 100 60)">
+          <rect
+            x="72"
+            y="26"
+            width="57"
+            height="62"
+            rx="6"
+            fill="white"
+            stroke="#a3bdff"
+            stroke-width="1.8"
+          />
+          <path d="M83 40H111M83 49H117M83 58H103" stroke="#d4e2ff" stroke-width="4" stroke-linecap="round" />
+        </g>
+        <path
+          d="M44 74H76Q81 74 83 79Q85 86 91 86H111Q118 86 120 79Q121 74 126 74H158V99Q158 108 149 108H53Q44 108 44 99Z"
+          fill="url(#front)"
+          stroke="#86a8fa"
+          stroke-width="1.6"
+        />
+        <path
+          d="M103 34L160 8L145 56L128 42L120 51L118 38Z"
+          fill="url(#paper)"
+          stroke="#4266f5"
+          stroke-width="1.5"
+          stroke-linejoin="round"
+        />
+        <path d="M119 38L155 12L128 42L120 51Z" fill="#afccff" />
+        <path
+          d="M34 38H44M39 33V43M170 72H178M174 68V76"
+          stroke="#79a4ff"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+        <circle cx="62" cy="15" r="3.5" fill="#ffd475" />
+        <circle cx="183" cy="46" r="3" fill="#99dddc" />
+      </svg>
+    </template>
+    <script>
+      /* SCRIPT */
+    </script>
+  </body>
+</html>
