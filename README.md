@@ -11,7 +11,7 @@
 
 ## 开始使用
 
-本仓库发布应用源码。可以按[构建指南](docs/build.md)生成以下文件，完整构建包含媒体组件。
+从 [GitHub Releases 下载最新版](https://github.com/Lightmeter30/takuDown/releases/latest)。Windows 可直接运行 `takuDown-Windows-x64-Setup.exe` 安装，或使用免安装 ZIP。Windows 包未做 Authenticode 签名。Android 调试版用户请先备份文件并卸载旧版，再安装正式签名的 APK。
 
 | 系统 | 使用方式 |
 | --- | --- |

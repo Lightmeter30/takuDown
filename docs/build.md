@@ -55,6 +55,12 @@ pwsh -File ./scripts/package.ps1
 
 该命令构建三个目标，生成 Windows ZIP、两个单架构 APK 和 `dist/SHA256SUMS`。已经分别构建三个目标时可以执行 `pwsh -File ./scripts/package.ps1 -SkipBuild`。Windows ZIP 只收录脚本列出的 24 个文件。可用 `Get-FileHash -Algorithm SHA256` 对照散列。需要正式发行时，请核对[第三方组件](../THIRD_PARTY.md)的授权、源码与声明。
 
+## 自动发布
+
+推送到 main 或在 Actions 中手动运行 Release 时，工作流并行构建三个目标。连续推送时仅发布最新提交。首次使用 `v版本号` 标签，同版本后续构建追加 `-build.运行号`。修改版本时同步更新 Cargo.toml、Cargo.lock 和 AndroidManifest.xml 的 versionName。CI 使用 10000 加工作流运行号作为 Android versionCode，迁移工作流时要确保编号继续递增。
+
+仓库 Actions Secrets 中的 `TD_KEYSTORE_BASE64` 是正式签名文件的 Base64 编码，`TD_STORE_PASS` 为密码。别名为 `takudown`，私钥和密钥库使用相同密码。请离线备份原始密钥和密码。Windows 安装包由 Inno Setup 6 从完整 ZIP 生成。Release 附带四个文件的 SHA256SUMS。
+
 ## 测试
 
 ```powershell

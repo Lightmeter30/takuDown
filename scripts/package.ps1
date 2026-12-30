@@ -1,11 +1,11 @@
 #Requires -Version 7.2
-param([switch]$SkipBuild,[ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$WindowsDir='windows')
+param([switch]$SkipBuild,[switch]$WindowsOnly,[ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$WindowsDir='windows')
 . "$PSScriptRoot/common.ps1"
 . "$PSScriptRoot/chrome-bundle.ps1"
 . "$PSScriptRoot/cookie-runtime.ps1"
 if(!$SkipBuild) {
     & "$PSScriptRoot/windows.ps1" -WindowsDir $WindowsDir
-    foreach($abi in 'arm64-v8a','x86_64') { & "$PSScriptRoot/android.ps1" -Abi $abi }
+    if(!$WindowsOnly){ foreach($abi in 'arm64-v8a','x86_64') { & "$PSScriptRoot/android.ps1" -Abi $abi } }
 }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -34,6 +34,7 @@ try {
     }
 } finally { $archive.Dispose() }
 Move-Item -LiteralPath $tmp -Destination $zipPath -Force
+if($WindowsOnly){ return }
 $products=@($zipPath, "$Dist/takuDown-arm64-v8a.apk", "$Dist/takuDown-x86_64.apk")
 $lines=foreach($f in $products){
     $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLowerInvariant()

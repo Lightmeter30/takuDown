@@ -1,0 +1,118 @@
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [windows, arm64-v8a, x86_64]
+    env:
+      ABI: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare build
+        run: |
+          $version = (Select-String '^version = "([0-9]+\.[0-9]+\.[0-9]+)"' Cargo.toml).Matches[0].Groups[1].Value
+          $manifest = Get-Content android/AndroidManifest.xml -Raw
+          if (!$version -or !$manifest.Contains("android:versionName=""$version""")) { throw 'Version mismatch' }
+          $code = 10000 + [int]$env:GITHUB_RUN_NUMBER
+          ($manifest -replace 'android:versionCode="[0-9]+"', "android:versionCode=""$code""") | Set-Content android/AndroidManifest.xml
+          "VERSION=$version" >> $env:GITHUB_ENV
+          mkdir products
+          rustup update stable --no-self-update
+          if ($LASTEXITCODE) { throw 'Rust update failed' }
+          rustup default stable
+      - name: Prepare Android SDK
+        if: matrix.target != 'windows'
+        run: |
+          $triple = if ($env:ABI -eq 'arm64-v8a') {'aarch64-linux-android'} else {'x86_64-linux-android'}
+          rustup target add $triple
+          if ($LASTEXITCODE) { throw 'Rust target unavailable' }
+          $env:JAVA_HOME=$env:JAVA_HOME_17_X64
+          "JAVA_HOME=$env:JAVA_HOME" >> $env:GITHUB_ENV
+          "ANDROID_NDK_HOME=$env:ANDROID_HOME\ndk\27.2.12479018" >> $env:GITHUB_ENV
+          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: rust-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'scripts/build-core.ps1') }}
+      - name: Compile Rust
+        run: ./scripts/build-core.ps1 $env:ABI
+      - name: Sign Android package
+        if: matrix.target != 'windows'
+        env:
+          TD_KEYSTORE_BASE64: ${{ secrets.TD_KEYSTORE_BASE64 }}
+          TD_STORE_PASS: ${{ secrets.TD_STORE_PASS }}
+        run: |
+          if (!$env:TD_STORE_PASS -or !$env:TD_KEYSTORE_BASE64) { throw 'Missing signing secrets' }
+          $env:TD_KEYSTORE = "$env:RUNNER_TEMP\release.p12"
+          try {
+            [IO.File]::WriteAllBytes($env:TD_KEYSTORE,[Convert]::FromBase64String($env:TD_KEYSTORE_BASE64))
+            ./scripts/android.ps1 -SkipCore -Abi $env:ABI
+            Copy-Item "dist/takuDown-$env:ABI.apk" products
+          } finally {
+            Remove-Item -LiteralPath $env:TD_KEYSTORE -ErrorAction SilentlyContinue
+          }
+      - name: Build Windows installer and portable ZIP
+        if: matrix.target == 'windows'
+        run: |
+          ./scripts/windows.ps1 -SkipCore
+          ./scripts/package.ps1 -SkipBuild -WindowsOnly
+          Expand-Archive "dist/takuDown-v$env:VERSION-Windows-x64.zip" .local/installer
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:VERSION" scripts/installer.iss
+          if ($LASTEXITCODE) { throw 'Installer compilation failed' }
+          Copy-Item dist/*.zip,dist/*Setup.exe products
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: products/
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: products
+          merge-multiple: true
+      - name: Publish complete release
+        working-directory: products
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python -c 'import tomllib; print(tomllib.load(open("../Cargo.toml","rb"))["package"]["version"])')
+          files=(takuDown-Windows-x64-Setup.exe "takuDown-v$version-Windows-x64.zip" takuDown-arm64-v8a.apk takuDown-x86_64.apk)
+          for f in "${files[@]}"; do test -s "$f"; done
+          sha256sum "${files[@]}" > SHA256SUMS
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then tag="$tag-build.$GITHUB_RUN_NUMBER"; fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$tag" "${files[@]}" SHA256SUMS --target "$GITHUB_SHA" --latest \
+            --title "takuDown $version · Build $GITHUB_RUN_NUMBER" --generate-notes \
+            --notes "Windows x64 请下载 Setup.exe 安装或完整解压 ZIP。Android 10+ 手机请选择 arm64-v8a，x86_64 适用于对应模拟器。旧调试版签名不同，请备份后卸载再安装。Windows 程序未签名。"
